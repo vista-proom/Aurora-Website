@@ -385,8 +385,8 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
     // 2. If password verification fails or Firebase is configured, attempt Firebase identity check
     let fbVerified = false;
     if (!isMatch) {
-      const settings = store.getSettings() || {};
-      const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY;
+      const settings = await hydrateSettingsFromFirestore();
+      const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY || 'AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs';
       if (apiKey) {
         try {
           const fbResp = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`, {
@@ -567,8 +567,8 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
         }
       }
 
-      const settings = store.getSettings() || {};
-      const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY;
+      const settings = await hydrateSettingsFromFirestore();
+      const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY || 'AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs';
       if (apiKey) {
         try {
           const fbResp = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${apiKey}`, {
@@ -945,23 +945,32 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.post('/api/users/:id/expire-password', requireAuth(['super_admin'], ['canResetStaffPassword']), async (req, res) => {
+    await hydrateSettingsFromFirestore();
     await hydrateUsersFromFirestore();
     const user = store.expireUserPassword(req.params.id, req.authUser.email);
     if (!user) {
       return res.status(404).json({ success: false, error: 'Staff member not found' });
     }
 
-    let resetLink = null;
-    const fbResult = await firebaseAuthService.expireAndGenerateReset(user.email);
-    if (fbResult && fbResult.resetLink) {
-      resetLink = fbResult.resetLink;
-    }
+    // When expiring via Firebase reset email link, do NOT force a second redundant password change modal after they already set a new password via the Firebase link
+    user.mustChangePassword = false;
+    user.mustResetPassword = false;
+
+    const fbResult = await firebaseAuthService.expireAndGenerateReset(user.email, user.name);
     await firebaseDbService.upsertUser(user);
+
+    if (!fbResult || !fbResult.emailDispatched) {
+      return res.status(502).json({
+        success: false,
+        error: `Password expired, but Firebase could not dispatch the reset email (${fbResult?.error || 'unknown error'}).`
+      });
+    }
 
     res.json({
       success: true,
-      message: `Password for ${user.name} has been expired. A reset link has been dispatched to their email.`,
-      resetLink: isProd ? undefined : resetLink
+      emailDispatched: true,
+      message: `Password for ${user.name} has been expired and a password reset link has been emailed to ${user.email}.`,
+      resetLink: isProd ? undefined : fbResult.resetLink
     });
   });
 

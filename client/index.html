@@ -3768,12 +3768,22 @@
       <form id="firstLoginPasswordForm" onsubmit="window.auroraSubmitFirstLoginPassword(event)">
         <div class="form-group">
           <label class="form-label">New Password *</label>
-          <input type="password" id="firstLoginNewPassword" class="form-input" required minlength="6" placeholder="Enter your new password (min. 6 characters)" autocomplete="new-password">
+          <div style="position:relative;">
+            <input type="password" id="firstLoginNewPassword" class="form-input" required minlength="6" placeholder="Enter your new password (min. 6 characters)" autocomplete="new-password" style="padding-inline-end: 42px;">
+            <button type="button" class="btn-toggle-password" onclick="window.auroraTogglePasswordVisibility('firstLoginNewPassword', this)" aria-label="Toggle new password visibility" style="position:absolute; inset-inline-end:10px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; color:var(--text-muted); font-size:16px; padding:4px;">
+              👁
+            </button>
+          </div>
         </div>
 
         <div class="form-group">
           <label class="form-label">Confirm New Password *</label>
-          <input type="password" id="firstLoginConfirmPassword" class="form-input" required minlength="6" placeholder="Re-enter your new password" autocomplete="new-password">
+          <div style="position:relative;">
+            <input type="password" id="firstLoginConfirmPassword" class="form-input" required minlength="6" placeholder="Re-enter your new password" autocomplete="new-password" style="padding-inline-end: 42px;">
+            <button type="button" class="btn-toggle-password" onclick="window.auroraTogglePasswordVisibility('firstLoginConfirmPassword', this)" aria-label="Toggle confirm password visibility" style="position:absolute; inset-inline-end:10px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; color:var(--text-muted); font-size:16px; padding:4px;">
+              👁
+            </button>
+          </div>
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:24px;">

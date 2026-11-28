@@ -526,33 +526,83 @@ class FirebaseAuthService {
   }
 
   /**
-   * Expires current user password in Firebase, revokes tokens, and generates reset link
+   * Expires current user password in Firebase, revokes tokens, and dispatches a real Firebase Password Reset Email
    */
-  async expireAndGenerateReset(email) {
-    if (!this.adminApp || !this.hasFullAdminAccess || !email) {
-      return null;
+  async expireAndGenerateReset(email, displayName = 'Team Member') {
+    if (!email) return null;
+    const cleanEmail = email.toLowerCase().trim();
+
+    if (!this.adminApp || !this.hasFullAdminAccess) {
+      await this.init();
     }
 
+    let uid = null;
+    let resetLink = null;
+    let emailDispatched = false;
+    let dispatchError = null;
+
+    if (this.adminApp && this.hasFullAdminAccess) {
+      try {
+        const auth = getAuth(this.adminApp);
+        const randomScramble = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + '!A9';
+        let user = null;
+        try {
+          user = await auth.getUserByEmail(cleanEmail);
+          await auth.updateUser(user.uid, { password: randomScramble, emailVerified: true });
+        } catch (lookupErr) {
+          if (lookupErr.code === 'auth/user-not-found') {
+            user = await auth.createUser({
+              email: cleanEmail,
+              password: randomScramble,
+              displayName: displayName || 'Team Member',
+              emailVerified: true
+            });
+          } else {
+            throw lookupErr;
+          }
+        }
+        uid = user.uid;
+
+        // Revoke all existing refresh tokens
+        await auth.revokeRefreshTokens(uid);
+
+        // Only generate debug resetLink in local dev BEFORE sendOobCode so sendOobCode's emailed link stays valid
+        if (process.env.NODE_ENV !== 'production') {
+          try {
+            resetLink = await auth.generatePasswordResetLink(cleanEmail);
+          } catch {}
+        }
+      } catch (err) {
+        console.warn('[Firebase Auth Admin expireAndGenerateReset Warning]:', err.message);
+      }
+    }
+
+    // Dispatch real Password Reset Email via Google Identity Toolkit mail servers (same transport as Welcome Email)
+    const settings = store.getSettings() || {};
+    const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY || 'AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs';
     try {
-      const auth = getAuth(this.adminApp);
-      const user = await auth.getUserByEmail(email);
-
-      // Invalidate existing password by setting a random secure string
-      const randomScramble = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + '!A9';
-      await auth.updateUser(user.uid, { password: randomScramble });
-
-      // Revoke all existing refresh tokens
-      await auth.revokeRefreshTokens(user.uid);
-
-      // Generate the password reset link
-      const resetLink = await auth.generatePasswordResetLink(email);
-      console.log(`[Firebase Admin] Expired password and generated reset link for: ${email}`);
-
-      return { uid: user.uid, resetLink };
-    } catch (err) {
-      console.warn('[Firebase Auth Admin expireAndGenerateReset Error]:', err.message);
-      return null;
+      const fbResp = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestType: 'PASSWORD_RESET',
+          email: cleanEmail
+        })
+      });
+      const fbData = await fbResp.json();
+      if (fbData && fbData.email) {
+        emailDispatched = true;
+        console.log(`[Firebase Auth Mailer] Dispatched password reset email to: ${cleanEmail}`);
+      } else {
+        dispatchError = fbData?.error?.message || 'Firebase sendOobCode did not confirm email dispatch';
+        console.warn(`[Firebase Auth Mailer] Password reset sendOobCode error for ${cleanEmail}:`, dispatchError);
+      }
+    } catch (fbErr) {
+      dispatchError = fbErr.message;
+      console.warn('[Firebase Identity Toolkit sendOobCode Error]:', fbErr.message);
     }
+
+    return { uid, resetLink, emailDispatched, error: dispatchError };
   }
 
   /**

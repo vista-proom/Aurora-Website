@@ -1972,6 +1972,13 @@ export function openFirstLoginPasswordModal(user) {
   if (nameEl) nameEl.textContent = (user && (user.name || user.email)) || 'Team Member';
   const form = document.getElementById('firstLoginPasswordForm');
   if (form) form.reset();
+  ['firstLoginNewPassword', 'firstLoginConfirmPassword'].forEach(id => {
+    const inp = document.getElementById(id);
+    if (inp) inp.type = 'password';
+  });
+  modal.querySelectorAll('.btn-toggle-password').forEach(btn => {
+    btn.textContent = '👁';
+  });
   modal.classList.add('active');
 }
 

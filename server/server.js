@@ -202,6 +202,19 @@ async function hydrateSettingsFromFirestore() {
   }
 }
 
+async function hydrateServicesFromFirestore() {
+  try {
+    const freshServices = await firebaseDbService.fetchServices();
+    if (freshServices && freshServices.length) {
+      store.replaceServices(freshServices);
+    }
+    return store.getServices() || [];
+  } catch (e) {
+    console.warn('[Firestore Services Hydrate Warning]:', e.message);
+    return store.getServices() || [];
+  }
+}
+
 // Cloud Firestore Hydration Middleware for Structured Collections
 let lastCoreFirestoreSyncTs = 0;
 app.use('/api', async (req, res, next) => {
@@ -977,13 +990,15 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   // -----------------------------------------------------------------------------
   // 6. SERVICES (Protected Management)
   // -----------------------------------------------------------------------------
-  app.get('/api/services', (req, res) => {
+  app.get('/api/services', async (req, res) => {
     const all = req.query.all === 'true';
-    const services = store.getServices();
-    res.json({ success: true, data: all ? services : services.filter(s => s.active) });
+    const services = await hydrateServicesFromFirestore();
+    const isServiceActive = (s) => (s.isActive !== undefined ? Boolean(s.isActive) : (s.active !== false));
+    res.json({ success: true, data: all ? services : services.filter(isServiceActive) });
   });
 
   app.post('/api/services', requireAuth(['super_admin']), async (req, res) => {
+    await hydrateServicesFromFirestore();
     const newService = store.addService(req.body, req.authUser.email);
     await Promise.allSettled([
       firebaseDbService.syncServices(store.getServices()),
@@ -993,6 +1008,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.put('/api/services/:id', requireAuth(['super_admin']), async (req, res) => {
+    await hydrateServicesFromFirestore();
     const updated = store.updateService(req.params.id, req.body, req.authUser.email);
     if (!updated) {
       return res.status(404).json({ success: false, error: 'Service not found' });
@@ -1005,6 +1021,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.delete('/api/services/:id', requireAuth(['super_admin']), async (req, res) => {
+    await hydrateServicesFromFirestore();
     const deleted = store.deleteService(req.params.id, req.authUser.email);
     if (!deleted) {
       return res.status(404).json({ success: false, error: 'Service not found' });
@@ -1017,6 +1034,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.post('/api/services/reorder', requireAuth(['super_admin']), async (req, res) => {
+    await hydrateServicesFromFirestore();
     const { ids } = req.body;
     if (!Array.isArray(ids)) {
       return res.status(400).json({ success: false, error: 'Array of ids required' });
@@ -1030,6 +1048,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.patch('/api/services/:id/toggle', requireAuth(['super_admin', 'manager']), async (req, res) => {
+    await hydrateServicesFromFirestore();
     const updated = store.toggleService(req.params.id, req.body.active, req.authUser.email);
     if (!updated) {
       return res.status(404).json({ success: false, error: 'Service not found' });
@@ -1544,6 +1563,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   const handleSettingsUpdate = async (req, res) => {
+    await hydrateSettingsFromFirestore();
     const updated = store.updateSettings(req.body, req.authUser.email);
     await Promise.allSettled([
       firebaseDbService.syncSettings(updated),

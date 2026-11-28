@@ -143,7 +143,8 @@ function handleUrl(path, callback) {
   } else if (cleanPath === '/about') {
     setScreen('about', null, callback);
   } else if (cleanPath === '/services') {
-    setScreen('services', null, callback);
+    const serviceId = queryParams.get('service');
+    setScreen('services', serviceId, callback);
   } else if (cleanPath === '/projects') {
     const filterTerm = queryParams.get('filter');
     setScreen('projects', filterTerm, callback);

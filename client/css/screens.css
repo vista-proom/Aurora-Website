@@ -767,6 +767,10 @@ html[dir="rtl"] .marquee-track {
   border-left-color: #3b82f6;
 }
 
+[data-theme="dark"] #privacyContactEmailLink {
+  color: #F5F6FC !important;
+}
+
 [dir="rtl"] .portal-nav-link.active {
   border-left-color: transparent;
   border-right-color: var(--brand-vibrant-purple);

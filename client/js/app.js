@@ -203,9 +203,11 @@ async function initApp() {
       }
     }
 
-    // 5. Load Public Site Content, Projects, Marquee, and Team Nav in Parallel
+    // 5. Load Public Site Content, Services, Agency Coordinates, Projects, Marquee, and Team Nav in Parallel
     Promise.allSettled([
       hydrateSiteContent(true),
+      hydrateAgencyCoordinates(true),
+      loadPublicServices(),
       loadProjects(),
       api.fetchMarquee().then(res => {
         if (res && res.success && res.data) {
@@ -357,6 +359,21 @@ async function onScreenChange(screenId, param) {
     setTimeout(() => animateNumberCounters(), 80);
   } else if (screenId === 'services') {
     await loadPublicServices();
+    if (param) {
+      setTimeout(() => {
+        const targetCard = document.getElementById(`service-card-${param}`);
+        if (targetCard) {
+          targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          targetCard.style.transition = 'box-shadow 0.35s ease, border-color 0.35s ease';
+          targetCard.style.borderColor = 'var(--accent-action)';
+          targetCard.style.boxShadow = '0 0 0 3px rgba(106, 0, 244, 0.22)';
+          setTimeout(() => {
+            targetCard.style.borderColor = '';
+            targetCard.style.boxShadow = '';
+          }, 2200);
+        }
+      }, 120);
+    }
   } else if (screenId === 'projects') {
     renderProjectsFilterBar();
     if (param) {
@@ -504,6 +521,79 @@ function initCookieConsent() {
   }
 }
 
+let cachedActiveServices = [];
+let cachedAgencySettings = null;
+
+function renderFooterServices(services = cachedActiveServices) {
+  const listEl = document.getElementById('footerServicesList');
+  if (!listEl || !Array.isArray(services)) return;
+  const isAr = getLanguage() === 'ar';
+  const activeOnly = services
+    .filter(s => (s.isActive !== undefined ? Boolean(s.isActive) : (s.active !== false)))
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  listEl.innerHTML = activeOnly.map(s => {
+    const title = isAr ? (s.nameAr || s.nameEn) : (s.nameEn || s.nameAr);
+    return `<li><a href="/services?service=${encodeURIComponent(s.id)}" data-link>${escapeHtml(title)}</a></li>`;
+  }).join('');
+}
+
+export async function hydrateAgencyCoordinates(fetchFromApi = true) {
+  try {
+    if (fetchFromApi || !cachedAgencySettings) {
+      const sRes = await api.fetchSettings();
+      if (sRes && sRes.success && sRes.data) {
+        cachedAgencySettings = sRes.data;
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to hydrate agency coordinates:', err);
+  }
+
+  const s = cachedAgencySettings;
+  if (!s) return;
+
+  const venue = s.officeVenue || 'Sharks Office Space';
+  const street = s.addressStreet || 'Abdelsalam El Shazly St, above Next Bank';
+  const city = s.city || 'Egypt';
+  const mapUrl = s.googleMapsUrl || 'https://maps.google.com';
+  const phone = s.contactPhone || '+20 15 59192858';
+  const email = s.contactEmail || 'contact.aurora.egy@gmail.com';
+
+  // 1. Global Footer — Visit & Contact
+  const footerVenue = document.getElementById('footerOfficeVenue');
+  const footerStreet = document.getElementById('footerAddressStreet');
+  const footerCity = document.getElementById('footerAddressCity');
+  const footerMap = document.getElementById('footerMapLink');
+  const footerPhone = document.getElementById('footerContactPhone');
+  const footerEmail = document.getElementById('footerContactEmail');
+  if (footerVenue) footerVenue.textContent = venue;
+  if (footerStreet) footerStreet.textContent = street;
+  if (footerCity) footerCity.textContent = city;
+  if (footerMap) footerMap.href = mapUrl;
+  if (footerPhone) footerPhone.textContent = phone;
+  if (footerEmail) footerEmail.textContent = email;
+
+  // 2. Contact Page — Agency Coordinates Card
+  const contactVenue = document.getElementById('contactOfficeVenue');
+  const contactAddress = document.getElementById('contactOfficeAddress');
+  const contactMap = document.getElementById('contactMapLink');
+  const contactPhone = document.getElementById('contactPhoneVal');
+  const contactEmail = document.getElementById('contactEmailVal');
+  if (contactVenue) contactVenue.textContent = venue;
+  if (contactAddress) contactAddress.textContent = city ? `${street}, ${city}` : street;
+  if (contactMap) contactMap.href = mapUrl;
+  if (contactPhone) contactPhone.textContent = phone;
+  if (contactEmail) contactEmail.textContent = email;
+
+  // 3. Privacy Policy — Point 5 Official Email
+  const privacyEmailLink = document.getElementById('privacyContactEmailLink');
+  if (privacyEmailLink) {
+    privacyEmailLink.textContent = email;
+    privacyEmailLink.href = `mailto:${email}`;
+  }
+}
+
 // -----------------------------------------------------------------------------
 // CORE SERVICES (Requirement 3.1: Dynamically Managed & Toggled)
 // -----------------------------------------------------------------------------
@@ -516,10 +606,15 @@ async function loadPublicServices() {
   if (prodContainer && !prodContainer.children.length) renderSkeletons(prodContainer, 3);
 
   try {
-    const res = await api.fetchServices(true); // active only
+    const res = await api.fetchServices(false); // active services only
     if (res.success && res.data) {
       const isAr = getLanguage() === 'ar';
-      const allServices = (res.data || []).sort((a, b) => (a.order || 0) - (b.order || 0));
+      const allServices = (res.data || [])
+        .filter(s => (s.isActive !== undefined ? Boolean(s.isActive) : (s.active !== false)))
+        .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+      cachedActiveServices = allServices;
+      renderFooterServices(allServices);
 
       const mktServices = allServices.filter(s => s.category === 'marketing');
       const prodServices = allServices.filter(s => s.category === 'production');
@@ -540,7 +635,7 @@ async function loadPublicServices() {
         const items = s.items && s.items.length ? s.items.slice(0, 4) : [];
 
         return `
-        <article class="service-detail-card">
+        <article id="service-card-${escapeHtml(s.id)}" class="service-detail-card">
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
               <span style="font-size:0.75rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--accent-action);">
@@ -5129,6 +5224,12 @@ async function loadAdminSettings() {
       if (document.getElementById('settingsAddressStreet')) {
         document.getElementById('settingsAddressStreet').value = s.addressStreet || '';
       }
+      if (document.getElementById('settingsCity')) {
+        document.getElementById('settingsCity').value = s.city || 'Egypt';
+      }
+      if (document.getElementById('settingsGoogleMapsUrl')) {
+        document.getElementById('settingsGoogleMapsUrl').value = s.googleMapsUrl || 'https://maps.google.com';
+      }
       if (document.getElementById('settingsPhone')) {
         document.getElementById('settingsPhone').value = s.contactPhone || '';
       }
@@ -5351,6 +5452,8 @@ export async function saveSettings(e) {
     enableTeamDirectory: teamToggleEl ? teamToggleEl.checked : true,
     officeVenue: form?.officeVenue?.value?.trim() || 'Sharks Office Space',
     addressStreet: form?.addressStreet?.value?.trim() || 'Abdelsalam El Shazly St, above Next Bank',
+    city: form?.city?.value?.trim() || 'Egypt',
+    googleMapsUrl: form?.googleMapsUrl?.value?.trim() || 'https://maps.google.com',
     contactPhone: form?.contactPhone?.value?.trim() || '+20 15 59192858',
     contactEmail: form?.contactEmail?.value?.trim() || 'contact.aurora.egy@gmail.com'
   };
@@ -5358,6 +5461,8 @@ export async function saveSettings(e) {
   try {
     const res = await api.updateSettings(updates);
     if (res.success) {
+      cachedAgencySettings = res.data || updates;
+      await hydrateAgencyCoordinates(false);
       alert('Agency settings and sync links saved successfully!');
       await loadAdminSettings();
     } else {
@@ -6239,7 +6344,9 @@ export async function hydrateSiteContent(fetchFromApi = true) {
     }
   }
 
-  // Render Dynamic BTS Photo Slider & Trigger Counter Animations
+  // Render Dynamic BTS Photo Slider, Footer Services, Agency Coordinates & Trigger Counter Animations
+  renderFooterServices();
+  hydrateAgencyCoordinates(false);
   if (c.about && c.about.sliderPhotos) {
     renderPublicAboutSliderPhotos(c.about.sliderPhotos);
   }
@@ -6642,9 +6749,7 @@ export async function saveCMSContent() {
       headerTitleEn: document.getElementById('cms_contact_headerTitleEn')?.value.trim() || '',
       headerTitleAr: document.getElementById('cms_contact_headerTitleAr')?.value.trim() || '',
       headerSubEn: document.getElementById('cms_contact_headerSubEn')?.value.trim() || '',
-      headerSubAr: document.getElementById('cms_contact_headerSubAr')?.value.trim() || '',
-      phone: document.getElementById('cms_contact_phone')?.value.trim() || '',
-      email: document.getElementById('cms_contact_email')?.value.trim() || ''
+      headerSubAr: document.getElementById('cms_contact_headerSubAr')?.value.trim() || ''
     },
     kyc: {
       headerTitleEn: document.getElementById('cms_kyc_headerTitleEn')?.value.trim() || '',
@@ -6702,7 +6807,7 @@ async function loadAdminServicesTable() {
   if (!tbody) return;
 
   try {
-    const res = await api.fetchServices(false); // get all (active and inactive)
+    const res = await api.fetchServices(true); // get all (active and inactive)
     if (res.success && res.data) {
       allAdminServices = (res.data || []).sort((a, b) => (a.order || 0) - (b.order || 0));
       renderAdminServicesTable(allAdminServices);
@@ -6721,7 +6826,9 @@ function renderAdminServicesTable(services) {
     return;
   }
 
-  tbody.innerHTML = services.map((s, idx) => `
+  tbody.innerHTML = services.map((s, idx) => {
+    const isAct = s.isActive !== undefined ? Boolean(s.isActive) : (s.active !== false);
+    return `
     <tr>
       <td style="white-space:nowrap;">
         <div style="display:flex; gap:4px; align-items:center;">
@@ -6745,8 +6852,8 @@ function renderAdminServicesTable(services) {
         <span style="font-size:12px;">${(s.items || []).slice(0, 3).join(', ')}${(s.items || []).length > 3 ? '...' : ''}</span>
       </td>
       <td>
-        <button type="button" class="btn btn-sm ${s.isActive ? 'btn-teal' : 'btn-secondary'}" onclick="window.auroraToggleService('${s.id}', ${!s.isActive})" title="Toggle Active">
-          ${s.isActive ? '✓ Active' : 'Off'}
+        <button type="button" class="btn btn-sm ${isAct ? 'btn-teal' : 'btn-secondary'}" onclick="window.auroraToggleService('${s.id}', ${!isAct})" title="Toggle Active">
+          ${isAct ? '✓ Active' : 'Off'}
         </button>
       </td>
       <td style="text-align:end; white-space:nowrap;">
@@ -6756,7 +6863,8 @@ function renderAdminServicesTable(services) {
         </div>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 export function openAddServiceModal() {

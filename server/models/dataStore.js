@@ -749,14 +749,19 @@ class DataStoreV2 {
     const idx = services.findIndex(s => s.id === id);
     if (idx === -1) return null;
 
-    services[idx].active = Boolean(active);
+    const nextActive = Boolean(active);
+    services[idx].active = nextActive;
+    services[idx].isActive = nextActive;
     this.write(this.servicesFile, services);
-    this.logActivity("Service Status Toggled", actorEmail, { serviceId: id, active });
+    this.logActivity("Service Status Toggled", actorEmail, { serviceId: id, active: nextActive });
     return services[idx];
   }
 
   addService(serviceData, actorEmail) {
     const services = this.getServices();
+    const isAct = serviceData.active !== undefined
+      ? Boolean(serviceData.active)
+      : (serviceData.isActive !== undefined ? Boolean(serviceData.isActive) : true);
     const newService = {
       id: `srv-${Date.now()}`,
       nameEn: serviceData.nameEn || '',
@@ -766,7 +771,8 @@ class DataStoreV2 {
       category: serviceData.category || 'marketing',
       tagEn: serviceData.tagEn || 'Service',
       tagAr: serviceData.tagAr || 'خدمة',
-      active: serviceData.active !== false,
+      active: isAct,
+      isActive: isAct,
       items: Array.isArray(serviceData.items) ? serviceData.items : (serviceData.items ? serviceData.items.split(',').map(s => s.trim()).filter(Boolean) : []),
       order: services.length + 1
     };
@@ -781,6 +787,11 @@ class DataStoreV2 {
     const idx = services.findIndex(s => s.id === id);
     if (idx === -1) return null;
 
+    const currentActive = services[idx].isActive !== undefined ? Boolean(services[idx].isActive) : (services[idx].active !== false);
+    const nextActive = serviceData.active !== undefined
+      ? Boolean(serviceData.active)
+      : (serviceData.isActive !== undefined ? Boolean(serviceData.isActive) : currentActive);
+
     services[idx] = {
       ...services[idx],
       nameEn: serviceData.nameEn !== undefined ? serviceData.nameEn : services[idx].nameEn,
@@ -790,7 +801,8 @@ class DataStoreV2 {
       category: serviceData.category !== undefined ? serviceData.category : services[idx].category,
       tagEn: serviceData.tagEn !== undefined ? serviceData.tagEn : services[idx].tagEn,
       tagAr: serviceData.tagAr !== undefined ? serviceData.tagAr : services[idx].tagAr,
-      active: serviceData.active !== undefined ? Boolean(serviceData.active) : services[idx].active,
+      active: nextActive,
+      isActive: nextActive,
       items: serviceData.items !== undefined ? (Array.isArray(serviceData.items) ? serviceData.items : serviceData.items.split(',').map(s => s.trim()).filter(Boolean)) : services[idx].items
     };
 
@@ -816,8 +828,9 @@ class DataStoreV2 {
     const map = new Map(services.map(s => [s.id, s]));
     const reordered = [];
 
-    orderedIds.forEach((id, idx) => {
-      if (map.has(id)) {
+    orderedIds.forEach((entry, idx) => {
+      const id = typeof entry === 'object' && entry !== null ? entry.id : entry;
+      if (id && map.has(id)) {
         const item = map.get(id);
         item.order = idx + 1;
         reordered.push(item);

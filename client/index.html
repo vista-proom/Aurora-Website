@@ -1062,18 +1062,18 @@
           <!-- Agency Coordinates -->
           <div class="card" style="background:var(--surface-sunken);">
             <h3 style="margin-bottom:16px;" data-i18n="contact.officeTitle">Office &amp; Meeting Space</h3>
-            <p style="font-size:1.05rem; font-weight:700; color:var(--text-primary); margin-bottom:4px;" data-i18n="contact.officeVenue">Sharks Office Space</p>
-            <p style="margin-bottom:16px;" data-i18n="contact.officeAddress">Abdelsalam El Shazly St, above Next Bank, Egypt</p>
+            <p id="contactOfficeVenue" style="font-size:1.05rem; font-weight:700; color:var(--text-primary); margin-bottom:4px;" data-i18n="contact.officeVenue">Sharks Office Space</p>
+            <p id="contactOfficeAddress" style="margin-bottom:16px;" data-i18n="contact.officeAddress">Abdelsalam El Shazly St, above Next Bank, Egypt</p>
 
             <div style="margin-bottom:20px;">
-              <a href="https://maps.google.com" target="_blank" rel="noopener" class="btn btn-sm btn-outline" data-i18n="contact.mapBtn">
+              <a id="contactMapLink" href="https://maps.google.com" target="_blank" rel="noopener" class="btn btn-sm btn-outline" data-i18n="contact.mapBtn">
                 Open in Google Maps ↗
               </a>
             </div>
 
             <div style="border-top:1px solid var(--border-default); padding-top:20px; display:flex; flex-direction:column; gap:10px;">
-              <div><strong data-i18n="contact.phoneLabel">Phone / WhatsApp:</strong> <span dir="ltr">+20 15 59192858</span></div>
-              <div><strong data-i18n="contact.emailLabel">Official Email:</strong> <span dir="ltr">contact.aurora.egy@gmail.com</span></div>
+              <div><strong data-i18n="contact.phoneLabel">Phone / WhatsApp:</strong> <span id="contactPhoneVal" dir="ltr">+20 15 59192858</span></div>
+              <div><strong data-i18n="contact.emailLabel">Official Email:</strong> <span id="contactEmailVal" dir="ltr">contact.aurora.egy@gmail.com</span></div>
               <div><strong data-i18n="contact.hoursLabel">Working Hours:</strong> <span data-i18n="contact.hoursVal">Sun – Thu: 10:00 AM – 6:00 PM</span></div>
               <div><strong data-i18n="contact.responseLabel">Response Time:</strong> <span data-i18n="contact.responseVal">Within one business day</span></div>
             </div>
@@ -2146,6 +2146,16 @@
                     </div>
                     <div class="grid grid-2">
                       <div class="form-group">
+                        <label class="form-label">City / Country</label>
+                        <input type="text" name="city" id="settingsCity" class="form-input" value="Egypt">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Google Maps Link</label>
+                        <input type="url" name="googleMapsUrl" id="settingsGoogleMapsUrl" class="form-input" dir="ltr" value="https://maps.google.com">
+                      </div>
+                    </div>
+                    <div class="grid grid-2">
+                      <div class="form-group">
                         <label class="form-label">Phone</label>
                         <input type="text" name="contactPhone" id="settingsPhone" class="form-input" dir="ltr" value="+20 15 59192858">
                       </div>
@@ -2644,16 +2654,9 @@
                     <input type="text" class="form-input" id="cms_contact_headerSubAr" dir="rtl">
                   </div>
                 </div>
-                <div class="grid grid-2">
-                  <div class="form-group">
-                    <label class="form-label">Phone</label>
-                    <input type="text" class="form-input" id="cms_contact_phone" dir="ltr">
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label">Email</label>
-                    <input type="email" class="form-input" id="cms_contact_email" dir="ltr">
-                  </div>
-                </div>
+                <p style="font-size:0.84rem; color:var(--text-muted); margin-top:8px; margin-bottom:0;">
+                  💡 Office venue, street address, map link, phone number, and official contact email (used across the Contact page, Footer, and Privacy Policy) are managed in one unified place under <strong>Settings &amp; Sheet Sync → Agency Coordinates &amp; Venue</strong>.
+                </p>
               </div>
             </div>
 
@@ -2826,7 +2829,7 @@
 
           <h3 style="margin-bottom:12px;">5. Your Rights &amp; Inquiries</h3>
           <p style="color:var(--text-muted); line-height:1.7; margin:0;">
-            You have the right to request access, correction, or permanent deletion of your inquiry details. Please contact our Data Officer directly at <a href="mailto:contact.aurora.egy@gmail.com" style="color:var(--brand-electric-teal); font-weight:600;">contact.aurora.egy@gmail.com</a>.
+            You have the right to request access, correction, or permanent deletion of your inquiry details. Please contact our Data Officer directly at <a id="privacyContactEmailLink" href="mailto:contact.aurora.egy@gmail.com" style="color:var(--brand-deep-blue); font-weight:700; text-decoration:underline;">contact.aurora.egy@gmail.com</a>.
           </p>
         </div>
         <a href="/" data-link class="btn btn-secondary btn-sm">← Back to Home</a>
@@ -2845,7 +2848,7 @@
         <div class="card" style="padding:32px; margin-bottom:28px;">
           <h3 style="margin-bottom:12px;">1. Agreement to Terms</h3>
           <p style="color:var(--text-muted); line-height:1.7; margin-bottom:20px;">
-            By accessing or using the Aurora Group platform (https://auroragroup.eg), you agree to comply with and be bound by these Terms and Conditions and our Privacy Policy.
+            By accessing or using the Aurora platform, you agree to comply with and be bound by these Terms and Conditions and our Privacy Policy.
           </p>
 
           <h3 style="margin-bottom:12px;">2. Intellectual Property Rights</h3>
@@ -2889,27 +2892,27 @@
         </p>
       </div>
 
-      <!-- Col 2: Services -->
+      <!-- Col 2: Services (Dynamically synced with active Services Catalog) -->
       <div class="footer-col">
         <h3 data-i18n="footer.servicesTitle">Services</h3>
-        <ul>
-          <li><a href="/projects?filter=ads" data-link data-i18n="footer.serviceAds">Performance Ads</a></li>
-          <li><a href="/projects?filter=video" data-link data-i18n="footer.serviceVideo">Cinema Reels &amp; Video</a></li>
-          <li><a href="/projects?filter=identity" data-link data-i18n="footer.serviceIdentity">Brand Identity</a></li>
-          <li><a href="/projects?filter=packaging" data-link data-i18n="footer.servicePackaging">Packaging Design</a></li>
-          <li><a href="/projects?filter=strategy" data-link data-i18n="footer.serviceWeb">Web Strategy</a></li>
+        <ul id="footerServicesList">
+          <li><a href="/services" data-link>Social Media Management</a></li>
+          <li><a href="/services" data-link>Paid Advertising</a></li>
+          <li><a href="/services" data-link>Videography</a></li>
+          <li><a href="/services" data-link>Branding</a></li>
+          <li><a href="/services" data-link>Website Design</a></li>
         </ul>
       </div>
 
-      <!-- Col 3: Address & Contact (Sharks Office Space) -->
+      <!-- Col 3: Address & Contact (Synced from Settings -> Agency Coordinates & Venue) -->
       <div class="footer-col">
         <h3 data-i18n="footer.addressHeader">Visit &amp; Contact</h3>
         <div class="footer-address-box">
-          <div style="font-weight:700; color:#FFFFFF;">Sharks Office Space</div>
-          <div>Abdelsalam El Shazly St, above Next Bank</div>
-          <div>Egypt <a href="https://maps.google.com" target="_blank" rel="noopener" style="color:var(--brand-electric-teal);">[Map ↗]</a></div>
-          <div dir="ltr" class="phone-number" style="margin-top:4px;">+20 15 59192858</div>
-          <div dir="ltr">contact.aurora.egy@gmail.com</div>
+          <div id="footerOfficeVenue" style="font-weight:700; color:#FFFFFF;">Sharks Office Space</div>
+          <div id="footerAddressStreet">Abdelsalam El Shazly St, above Next Bank</div>
+          <div><span id="footerAddressCity">Egypt</span> <a id="footerMapLink" href="https://maps.google.com" target="_blank" rel="noopener" style="color:var(--brand-electric-teal);">[Map ↗]</a></div>
+          <div id="footerContactPhone" dir="ltr" class="phone-number" style="margin-top:4px;">+20 15 59192858</div>
+          <div id="footerContactEmail" dir="ltr">contact.aurora.egy@gmail.com</div>
           <div id="footerSocialLinks" style="display:flex; align-items:center; gap:12px; margin-top:12px;">
             <a id="footerSocialFacebook" href="#" target="_blank" rel="noopener noreferrer" aria-label="Facebook" title="Facebook" style="display:none; align-items:center; justify-content:center; width:34px; height:34px; border-radius:8px; background:rgba(255,255,255,0.08); color:#FFFFFF; transition:background 0.2s, color 0.2s;">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z"/></svg>

@@ -950,6 +950,7 @@ async function renderCaseStudy(slug) {
 async function renderPublicTeamDirectory() {
   const container = document.getElementById('teamDirectoryContainer');
   if (!container) return;
+  const headerEl = document.querySelector('#screen-team .section-header');
 
   const isAr = getLanguage() === 'ar';
   renderSkeletons(container, 3);
@@ -958,19 +959,19 @@ async function renderPublicTeamDirectory() {
     const res = await api.fetchTeamDirectory();
 
     // Check if feature toggle is turned off by Super Admin
-    if (!res.success || res.enabled === false) {
+    if (!res.success || res.enabled === false || res.disabled) {
+      if (headerEl) headerEl.style.display = 'none';
       container.innerHTML = `
-        <div class="card" style="text-align:center; padding:56px 24px; max-width:680px; margin:40px auto; border:1px solid var(--border-default);">
-          <div style="font-size:3rem; margin-bottom:16px;">👥</div>
-          <h2 style="margin-bottom:12px;">${isAr ? 'دليل الفريق غير متاح حالياً' : 'Team Directory Currently Private'}</h2>
-          <p style="color:var(--text-muted); font-size:1.05rem; line-height:1.6; margin-bottom:24px;">
+        <div class="card" style="text-align:center; padding:56px 24px; max-width:640px; margin:40px auto; border:1px solid var(--border-default);">
+          <div style="font-size:3rem; margin-bottom:16px;">🔒</div>
+          <h2 style="margin-bottom:12px;">${isAr ? 'هذه الميزة معطلة حالياً' : 'This Feature Is Disabled'}</h2>
+          <p style="color:var(--text-muted); font-size:1.02rem; line-height:1.6; margin-bottom:24px;">
             ${isAr 
-              ? 'تم تعطيل عرض الملفات الشخصية لفريق العمل حالياً من قِبل الإدارة. تفضل باستعراض مشاريعنا أو التواصل المباشر معنا.' 
-              : 'The public team directory has been made private by management. Explore our selected projects or get in touch with our team directly.'}
+              ? 'تم إيقاف صفحة الفريق والملفات العامة حالياً من قِبل الإدارة.' 
+              : 'The public team directory and profile links are currently disabled.'}
           </p>
           <div style="display:flex; justify-content:center; gap:12px; flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="window.auroraNavigate('/projects')">${isAr ? 'استعراض المشاريع' : 'Explore Projects'}</button>
-            <button class="btn btn-secondary" onclick="window.auroraNavigate('/contact')">${isAr ? 'تواصل معنا' : 'Contact Us'}</button>
+            <button type="button" class="btn btn-primary" onclick="window.auroraNavigate('/')">${isAr ? 'العودة للرئيسية' : 'Return to Home'}</button>
           </div>
         </div>
       `;
@@ -978,6 +979,7 @@ async function renderPublicTeamDirectory() {
       return;
     }
 
+    if (headerEl) headerEl.style.display = '';
     updateTeamNavVisibility(true);
 
     const team = res.data || [];
@@ -1050,18 +1052,19 @@ async function renderPublicTeamProfile(slug) {
   try {
     const res = await api.fetchPublicProfile(slug || 'omar-hassan');
     if (!res.success) {
-      const isFeatureDisabled = res.error && res.error.toLowerCase().includes('disabled');
+      const isFeatureDisabled = Boolean(res.disabled || (res.error && res.error.toLowerCase().includes('disabled')));
+      if (isFeatureDisabled) updateTeamNavVisibility(false);
       container.innerHTML = `<div class="card" style="text-align:center; padding:56px 20px; max-width:640px; margin:40px auto; border:1px solid var(--border-default);">
-        <div style="font-size:3rem; margin-bottom:16px;">${isFeatureDisabled ? '👥' : '🔍'}</div>
-        <h2 style="margin-bottom:12px;">${isFeatureDisabled ? (isAr ? 'دليل الفريق غير متاح حالياً' : 'Team Directory Currently Private') : (isAr ? 'عضو الفريق غير موجود' : 'Team Member Not Found')}</h2>
+        <div style="font-size:3rem; margin-bottom:16px;">${isFeatureDisabled ? '🔒' : '🔍'}</div>
+        <h2 style="margin-bottom:12px;">${isFeatureDisabled ? (isAr ? 'هذه الميزة معطلة حالياً' : 'This Feature Is Disabled') : (isAr ? 'عضو الفريق غير موجود' : 'Team Member Not Found')}</h2>
         <p style="color:var(--text-muted); font-size:1rem; line-height:1.6; margin-bottom:24px;">
           ${isFeatureDisabled 
-            ? (isAr ? 'تم تعطيل عرض الملفات الشخصية العامة للفريق بواسطة إدارة النظام.' : 'Public team profiles are currently turned off by system administration.') 
+            ? (isAr ? 'تم إيقاف عرض الملفات الشخصية العامة للفريق حالياً من قِبل الإدارة.' : 'This feature is currently disabled by system administration.') 
             : (isAr ? 'هذا الملف الشخصي غير نشط أو غير متوفر حالياً.' : 'This public team profile is currently inactive or not available.')}
         </p>
         <div style="display:flex; justify-content:center; gap:12px; flex-wrap:wrap;">
-          <button class="btn btn-secondary" onclick="window.auroraNavigate('/team')">${isAr ? '→ دليل الفريق' : '← All Team Members'}</button>
-          <button class="btn btn-primary" onclick="window.auroraNavigate('/')">${isAr ? 'الرئيسية' : 'Return to Home'}</button>
+          ${!isFeatureDisabled ? `<button type="button" class="btn btn-secondary" onclick="window.auroraNavigate('/team')">${isAr ? '→ دليل الفريق' : '← All Team Members'}</button>` : ''}
+          <button type="button" class="btn btn-primary" onclick="window.auroraNavigate('/')">${isAr ? 'العودة للرئيسية' : 'Return to Home'}</button>
         </div>
       </div>`;
       return;
@@ -2244,6 +2247,14 @@ async function loadPortalData() {
   const profileLink = document.querySelector('#portalSidebarNav .portal-nav-link');
   switchPortalTab('profile', profileLink);
 
+  // Sync public profile action buttons with Super Admin Team Directory toggle
+  api.fetchSettings()
+    .then(sRes => {
+      const enabled = Boolean(sRes?.success && sRes?.data && sRes.data.enableTeamDirectory !== false);
+      updateTeamNavVisibility(enabled);
+    })
+    .catch(() => updateTeamNavVisibility(false));
+
   // Prepopulate industries in dropdowns
   await populateNewWorkIndustries();
 
@@ -2448,8 +2459,14 @@ async function loadPortalPublishProjects() {
   }
 }
 
+let isTeamDirectoryEnabled = false;
+
 export function copyMyProfileLink() {
-  const slug = currentUser.slug || 'omar-hassan';
+  if (!isTeamDirectoryEnabled) {
+    showToastNotification('This feature is disabled.', 'warning');
+    return;
+  }
+  const slug = currentUser?.slug || 'omar-hassan';
   const url = `${window.location.origin}/team/${slug}`;
   navigator.clipboard.writeText(url);
   alert(`Public profile link copied to clipboard:\n${url}`);
@@ -2457,6 +2474,10 @@ export function copyMyProfileLink() {
 
 // Requirement C.1.1: Preview public profile in a new browser tab
 export function previewMyProfile() {
+  if (!isTeamDirectoryEnabled) {
+    showToastNotification('This feature is disabled.', 'warning');
+    return;
+  }
   const slug = currentUser?.slug || 'omar-hassan';
   window.open(`/team/${slug}`, '_blank');
 }
@@ -5270,10 +5291,17 @@ export async function refreshFirebaseStatusUI() {
 }
 
 export function updateTeamNavVisibility(enabled) {
+  isTeamDirectoryEnabled = Boolean(enabled);
   const navLink = document.getElementById('navTeamLink');
   const mobLink = document.getElementById('mobileNavTeamLink');
-  if (navLink) navLink.style.display = enabled ? '' : 'none';
-  if (mobLink) mobLink.style.display = enabled ? '' : 'none';
+  const portalActions = document.getElementById('portalPublicProfileActions');
+  const copyBtn = document.getElementById('copyMyProfileLinkBtn');
+  const previewBtn = document.getElementById('previewMyProfileBtn');
+  if (navLink) navLink.style.display = isTeamDirectoryEnabled ? '' : 'none';
+  if (mobLink) mobLink.style.display = isTeamDirectoryEnabled ? '' : 'none';
+  if (portalActions) portalActions.style.display = isTeamDirectoryEnabled ? 'flex' : 'none';
+  if (copyBtn) copyBtn.style.display = isTeamDirectoryEnabled ? '' : 'none';
+  if (previewBtn) previewBtn.style.display = isTeamDirectoryEnabled ? '' : 'none';
 }
 
 export async function toggleTeamDirectory(enabled) {

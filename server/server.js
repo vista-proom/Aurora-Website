@@ -175,7 +175,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Authoritative Firestore Staff Directory Hydrator (zero-lag for Auth & Staff endpoints)
+// Authoritative Firestore Staff Directory & Settings Hydrators (zero-lag for Auth, Staff & Feature Toggles)
 async function hydrateUsersFromFirestore() {
   try {
     const freshUsers = await firebaseDbService.fetchUsers();
@@ -186,6 +186,19 @@ async function hydrateUsersFromFirestore() {
   } catch (e) {
     console.warn('[Firestore Users Hydrate Warning]:', e.message);
     return null;
+  }
+}
+
+async function hydrateSettingsFromFirestore() {
+  try {
+    const freshSettings = await firebaseDbService.fetchSettings();
+    if (freshSettings) {
+      store.replaceSettings(freshSettings);
+    }
+    return store.getSettings() || {};
+  } catch (e) {
+    console.warn('[Firestore Settings Hydrate Warning]:', e.message);
+    return store.getSettings() || {};
   }
 }
 
@@ -671,9 +684,9 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.get('/api/team', async (req, res) => {
-    const settings = store.getSettings();
+    const settings = await hydrateSettingsFromFirestore();
     if (settings.enableTeamDirectory === false) {
-      return res.json({ success: true, enabled: false, data: [] });
+      return res.json({ success: false, enabled: false, disabled: true, error: 'This feature is disabled.', data: [] });
     }
 
     await hydrateUsersFromFirestore();
@@ -685,6 +698,15 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   app.get('/api/users/profile/:slug', async (req, res) => {
+    const settings = await hydrateSettingsFromFirestore();
+    if (settings.enableTeamDirectory === false) {
+      return res.status(403).json({
+        success: false,
+        disabled: true,
+        error: 'This feature is disabled.'
+      });
+    }
+
     await hydrateUsersFromFirestore();
     const cleanSlug = sanitizeString(req.params.slug || '').toLowerCase().trim();
     let user = store.getUserBySlug(cleanSlug);
@@ -1505,8 +1527,8 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   // -----------------------------------------------------------------------------
   // 10. SYSTEM SETTINGS & CLOUD SYNC (Super Admin Privileges)
   // -----------------------------------------------------------------------------
-  app.get('/api/settings', (req, res) => {
-    const settings = store.getSettings() || {};
+  app.get('/api/settings', async (req, res) => {
+    const settings = await hydrateSettingsFromFirestore();
     // Redact private keys from public read
     const { firebasePrivateKey, googlePrivateKey, ...safeSettings } = settings;
     res.json({ success: true, data: safeSettings });

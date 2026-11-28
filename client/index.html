@@ -1459,9 +1459,9 @@
               <h2 id="portalSignedInUserHeading">Hi Omar</h2>
               <p style="color:var(--text-muted); font-size:0.9rem;">Manage your portfolio, public profile, and project update requests.</p>
             </div>
-            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-              <button class="btn btn-sm btn-secondary" id="copyMyProfileLinkBtn" onclick="window.auroraCopyMyProfileLink()">📋 Copy public profile link</button>
-              <button class="btn btn-sm btn-outline" id="previewMyProfileBtn" onclick="window.auroraPreviewMyProfile()">Preview public page ↗</button>
+            <div id="portalPublicProfileActions" style="display:none; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-secondary" id="copyMyProfileLinkBtn" style="display:none;" onclick="window.auroraCopyMyProfileLink()">📋 Copy public profile link</button>
+              <button type="button" class="btn btn-sm btn-outline" id="previewMyProfileBtn" style="display:none;" onclick="window.auroraPreviewMyProfile()">Preview public page ↗</button>
             </div>
           </div>
 

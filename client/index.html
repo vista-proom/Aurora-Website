@@ -253,7 +253,7 @@
         <a href="/about" data-link data-screen="about" class="nav-link" data-i18n="nav.about">About</a>
         <a href="/services" data-link data-screen="services" class="nav-link" data-i18n="nav.services">Services</a>
         <a href="/projects" data-link data-screen="projects" class="nav-link" data-i18n="nav.projects">Projects</a>
-        <a href="/team" data-link data-screen="team" class="nav-link" id="navTeamLink" data-i18n="nav.team">Team</a>
+        <a href="/team" data-link data-screen="team" class="nav-link" id="navTeamLink" data-i18n="nav.team" style="display:none;">Team</a>
         <a href="/contact" data-link data-screen="contact" class="nav-link" data-i18n="nav.contact">Contact</a>
       </nav>
 
@@ -292,7 +292,7 @@
       <a href="/about" data-link class="nav-link" data-i18n="nav.about" onclick="document.getElementById('mobileNavOverlay').click()">About</a>
       <a href="/services" data-link class="nav-link" data-i18n="nav.services" onclick="document.getElementById('mobileNavOverlay').click()">Services</a>
       <a href="/projects" data-link class="nav-link" data-i18n="nav.projects" onclick="document.getElementById('mobileNavOverlay').click()">Projects</a>
-      <a href="/team" data-link class="nav-link" id="mobileNavTeamLink" data-i18n="nav.team" onclick="document.getElementById('mobileNavOverlay').click()">Team</a>
+      <a href="/team" data-link class="nav-link" id="mobileNavTeamLink" data-i18n="nav.team" style="display:none;" onclick="document.getElementById('mobileNavOverlay').click()">Team</a>
       <a href="/contact" data-link class="nav-link" data-i18n="nav.contact" onclick="document.getElementById('mobileNavOverlay').click()">Contact</a>
       <a href="/login" data-link class="nav-link" style="color:var(--brand-soft-lilac); font-weight:700;" onclick="document.getElementById('mobileNavOverlay').click()">Team Portal Login ↗</a>
     </nav>
@@ -2739,7 +2739,7 @@
                     <h3 style="margin:0 0 4px 0; font-size:1.15rem;">👥 Team Directory Page Control</h3>
                     <p style="color:var(--text-muted); font-size:0.85rem; margin:0;">Activate or deactivate the public Team directory page (<code>/team</code>) and navigation visibility.</p>
                   </div>
-                  <span id="teamDirectoryStatusBadge" class="badge badge-success" style="font-size:12px; padding:4px 10px;">Active</span>
+                  <span id="teamDirectoryStatusBadge" class="badge badge-secondary" style="font-size:12px; padding:4px 10px;">Disabled</span>
                 </div>
                 <div style="display:flex; align-items:center; justify-content:space-between; padding:18px; background:var(--surface-sunken); border-radius:var(--radius-sm); border:1px solid var(--border-default);">
                   <div>

@@ -692,7 +692,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
 
   app.get('/api/team', async (req, res) => {
     const settings = await hydrateSettingsFromFirestore();
-    if (settings.enableTeamDirectory === false) {
+    if (settings.enableTeamDirectory !== true) {
       return res.json({ success: false, enabled: false, disabled: true, error: 'This feature is disabled.', data: [] });
     }
 
@@ -706,7 +706,7 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
 
   app.get('/api/users/profile/:slug', async (req, res) => {
     const settings = await hydrateSettingsFromFirestore();
-    if (settings.enableTeamDirectory === false) {
+    if (settings.enableTeamDirectory !== true) {
       return res.status(403).json({
         success: false,
         disabled: true,

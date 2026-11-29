@@ -215,9 +215,9 @@ async function initApp() {
           renderPublicMarquee(res.data);
         }
       }),
-      api.fetchTeamDirectory().then(res => {
-        if (res && res.enabled !== undefined) updateTeamNavVisibility(res.enabled);
-      })
+      api.fetchTeamDirectory()
+        .then(res => updateTeamNavVisibility(Boolean(res && res.enabled === true)))
+        .catch(() => updateTeamNavVisibility(false))
     ]);
 
     // 6. Synchronous Zero-Lag Language Switch Listener (Requirement 4.4)
@@ -552,6 +552,8 @@ export async function hydrateAgencyCoordinates(fetchFromApi = true) {
 
   const s = cachedAgencySettings;
   if (!s) return;
+
+  updateTeamNavVisibility(Boolean(s.enableTeamDirectory === true));
 
   const venue = s.officeVenue || 'Sharks Office Space';
   const street = s.addressStreet || 'Abdelsalam El Shazly St, above Next Bank';
@@ -2352,7 +2354,7 @@ async function loadPortalData() {
   // Sync public profile action buttons with Super Admin Team Directory toggle
   api.fetchSettings()
     .then(sRes => {
-      const enabled = Boolean(sRes?.success && sRes?.data && sRes.data.enableTeamDirectory !== false);
+      const enabled = Boolean(sRes?.success && sRes?.data && sRes.data.enableTeamDirectory === true);
       updateTeamNavVisibility(enabled);
     })
     .catch(() => updateTeamNavVisibility(false));
@@ -5259,7 +5261,7 @@ async function loadAdminSettings() {
       // Update Team Directory toggle & badge
       const teamToggle = document.getElementById('settingsEnableTeamDirectory');
       const teamBadge = document.getElementById('teamDirectoryStatusBadge');
-      const isTeamEnabled = s.enableTeamDirectory !== false;
+      const isTeamEnabled = Boolean(s.enableTeamDirectory === true);
       if (teamToggle) {
         teamToggle.checked = isTeamEnabled;
       }
@@ -5413,18 +5415,21 @@ export function updateTeamNavVisibility(enabled) {
 }
 
 export async function toggleTeamDirectory(enabled) {
+  const nextEnabled = Boolean(enabled);
   const teamBadge = document.getElementById('teamDirectoryStatusBadge');
   if (teamBadge) {
-    teamBadge.textContent = enabled ? 'Active' : 'Disabled';
-    teamBadge.className = enabled ? 'badge badge-success' : 'badge badge-secondary';
+    teamBadge.textContent = nextEnabled ? 'Active' : 'Disabled';
+    teamBadge.className = nextEnabled ? 'badge badge-success' : 'badge badge-secondary';
   }
-  updateTeamNavVisibility(enabled);
+  if (cachedAgencySettings) cachedAgencySettings.enableTeamDirectory = nextEnabled;
+  updateTeamNavVisibility(nextEnabled);
   try {
-    const res = await api.updateSettings({ enableTeamDirectory: enabled });
+    const res = await api.updateSettings({ enableTeamDirectory: nextEnabled });
     if (!res.success) {
       showToastNotification(res.error || 'Failed to update team directory setting.', 'error');
     } else {
-      showToastNotification(`Public Team Directory ${enabled ? 'activated' : 'deactivated'}.`, 'success');
+      if (res.data) cachedAgencySettings = res.data;
+      showToastNotification(`Public Team Directory ${nextEnabled ? 'activated' : 'deactivated'}.`, 'success');
     }
   } catch (err) {
     showToastNotification('Error updating team directory setting: ' + err.message, 'error');

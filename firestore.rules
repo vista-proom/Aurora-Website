@@ -29,9 +29,11 @@ service cloud.firestore {
       allow write: if isAdminOrManager();
     }
 
-    // Public CMS site copy, services, industries, and partner marquee logos: read-only publicly, Super Admin / Manager write
+    // Public CMS site copy & marquee only ('settings' & 'activity_logs_bundle' inside site_content stay restricted)
     match /site_content/{docId} {
-      allow read: if true;
+      allow read: if docId in ['main', 'marquee']
+                  || (docId == 'activity_logs_bundle' && isAdminOrManager())
+                  || isSuperAdmin();
       allow write: if isSuperAdmin();
     }
 

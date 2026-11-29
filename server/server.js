@@ -1568,8 +1568,9 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
       await dbService.connect(req.body.mongodbUri);
     }
 
-    if (req.body.firebaseProjectId || req.body.firebaseApiKey || req.body.firebaseClientEmail) {
+    if (req.body.firebaseProjectId || req.body.firebaseApiKey || req.body.firebaseClientEmail || req.body.firebaseAppId !== undefined || req.body.firebaseRecaptchaSiteKey !== undefined) {
       await firebaseAuthService.init(true);
+      firebaseAuthService.deploySameOriginAuthRelay().catch(() => {});
     }
 
     const { firebasePrivateKey, googlePrivateKey, ...safeUpdated } = updated;

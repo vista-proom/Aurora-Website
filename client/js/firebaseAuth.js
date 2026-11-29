@@ -10,11 +10,12 @@ let firebaseAuthInstance = null;
 let googleProviderInstance = null;
 let authModule = null;
 let isInitialized = false;
+let appCheckInitialized = false;
 let currentConfig = null;
 
-export async function initFirebaseClient() {
-  if (isInitialized && firebaseAuthInstance && authModule) {
-    return { success: true, auth: firebaseAuthInstance, authModule };
+export async function initFirebaseClient(forceReload = false) {
+  if (!forceReload && isInitialized && firebaseAuthInstance && authModule) {
+    return { success: true, auth: firebaseAuthInstance, authModule, appCheckActive: appCheckInitialized };
   }
 
   try {
@@ -37,7 +38,7 @@ export async function initFirebaseClient() {
       projectId,
       storageBucket: settings.firebaseStorageBucket || `${projectId}.appspot.com`,
       messagingSenderId: settings.firebaseMessagingSenderId || '',
-      appId: settings.firebaseAppId || ''
+      appId: settings.firebaseAppId || window.AURORA_FIREBASE_APP_ID || ''
     };
 
     // Load Firebase Web Modular SDK from Google CDN
@@ -47,17 +48,22 @@ export async function initFirebaseClient() {
 
     const app = getApps().length === 0 ? initializeApp(currentConfig) : getApps()[0];
 
-    // Optional Firebase App Check (reCAPTCHA v3) — activates automatically once site key is configured
+    // Optional Firebase App Check (reCAPTCHA v3) — activates automatically once appId + site key are configured
     const recaptchaSiteKey = settings.firebaseRecaptchaSiteKey || window.AURORA_RECAPTCHA_SITE_KEY;
-    if (recaptchaSiteKey) {
-      try {
-        const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
-        initializeAppCheck(app, {
-          provider: new ReCaptchaV3Provider(recaptchaSiteKey),
-          isTokenAutoRefreshEnabled: true
-        });
-      } catch (appCheckErr) {
-        console.warn('[Firebase App Check Warning]:', appCheckErr.message);
+    if (recaptchaSiteKey && !appCheckInitialized) {
+      if (!currentConfig.appId) {
+        console.warn('[Firebase App Check Warning]: firebaseAppId is required alongside firebaseRecaptchaSiteKey.');
+      } else {
+        try {
+          const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
+          initializeAppCheck(app, {
+            provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+            isTokenAutoRefreshEnabled: true
+          });
+          appCheckInitialized = true;
+        } catch (appCheckErr) {
+          console.warn('[Firebase App Check Warning]:', appCheckErr.message);
+        }
       }
     }
 
@@ -69,7 +75,7 @@ export async function initFirebaseClient() {
 
     isInitialized = true;
     console.log('[Firebase Client] Firebase Web Auth SDK initialized successfully for project:', projectId);
-    return { success: true, auth: firebaseAuthInstance, authModule };
+    return { success: true, auth: firebaseAuthInstance, authModule, appCheckActive: appCheckInitialized };
   } catch (err) {
     console.warn('[Firebase Client Init Error]:', err.message);
     return { success: false, error: err.message };

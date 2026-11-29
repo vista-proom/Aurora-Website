@@ -288,6 +288,8 @@ const DEFAULT_SETTINGS = {
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID || "aurora-group-ae765",
   firebaseApiKey: process.env.FIREBASE_API_KEY || "AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs",
   firebaseAuthDomain: "aurora-group-ae765.firebaseapp.com",
+  firebaseAppId: process.env.FIREBASE_APP_ID || "",
+  firebaseRecaptchaSiteKey: process.env.FIREBASE_RECAPTCHA_SITE_KEY || "",
   enableTeamDirectory: false,
   metrics: {
     projectsVal: "150+",

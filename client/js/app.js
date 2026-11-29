@@ -5220,6 +5220,12 @@ async function loadAdminSettings() {
       if (document.getElementById('settingsFirebaseAuthDomain')) {
         document.getElementById('settingsFirebaseAuthDomain').value = s.firebaseAuthDomain || '';
       }
+      if (document.getElementById('settingsFirebaseAppId')) {
+        document.getElementById('settingsFirebaseAppId').value = s.firebaseAppId || '';
+      }
+      if (document.getElementById('settingsFirebaseRecaptchaSiteKey')) {
+        document.getElementById('settingsFirebaseRecaptchaSiteKey').value = s.firebaseRecaptchaSiteKey || '';
+      }
       if (document.getElementById('settingsOfficeVenue')) {
         document.getElementById('settingsOfficeVenue').value = s.officeVenue || '';
       }
@@ -5445,6 +5451,8 @@ export async function saveSettings(e) {
   const firebaseProjectIdEl = document.getElementById('settingsFirebaseProjectId');
   const firebaseApiKeyEl = document.getElementById('settingsFirebaseApiKey');
   const firebaseAuthDomainEl = document.getElementById('settingsFirebaseAuthDomain');
+  const firebaseAppIdEl = document.getElementById('settingsFirebaseAppId');
+  const firebaseRecaptchaSiteKeyEl = document.getElementById('settingsFirebaseRecaptchaSiteKey');
   const teamToggleEl = document.getElementById('settingsEnableTeamDirectory');
 
   const updates = {
@@ -5462,6 +5470,8 @@ export async function saveSettings(e) {
   if (firebaseProjectIdEl?.value?.trim()) updates.firebaseProjectId = firebaseProjectIdEl.value.trim();
   if (firebaseApiKeyEl?.value?.trim()) updates.firebaseApiKey = firebaseApiKeyEl.value.trim();
   if (firebaseAuthDomainEl?.value?.trim()) updates.firebaseAuthDomain = firebaseAuthDomainEl.value.trim();
+  if (firebaseAppIdEl) updates.firebaseAppId = firebaseAppIdEl.value.trim();
+  if (firebaseRecaptchaSiteKeyEl) updates.firebaseRecaptchaSiteKey = firebaseRecaptchaSiteKeyEl.value.trim();
 
   try {
     const res = await api.updateSettings(updates);
@@ -5491,18 +5501,22 @@ export async function testFirebaseConnection() {
   const projectId = document.getElementById('settingsFirebaseProjectId')?.value?.trim();
   const apiKey = document.getElementById('settingsFirebaseApiKey')?.value?.trim();
   const authDomain = document.getElementById('settingsFirebaseAuthDomain')?.value?.trim();
+  const appId = document.getElementById('settingsFirebaseAppId')?.value?.trim();
+  const recaptchaSiteKey = document.getElementById('settingsFirebaseRecaptchaSiteKey')?.value?.trim();
 
-  if (projectId || apiKey || authDomain) {
+  if (projectId || apiKey || authDomain || appId || recaptchaSiteKey) {
     await api.updateSettings({
       firebaseProjectId: projectId,
       firebaseApiKey: apiKey,
-      firebaseAuthDomain: authDomain
+      firebaseAuthDomain: authDomain,
+      ...(appId !== undefined ? { firebaseAppId: appId } : {}),
+      ...(recaptchaSiteKey !== undefined ? { firebaseRecaptchaSiteKey: recaptchaSiteKey } : {})
     });
   }
 
   try {
     const statusRes = await api.fetchFirebaseStatus();
-    const initClientRes = await firebaseAuth.initFirebaseClient();
+    const initClientRes = await firebaseAuth.initFirebaseClient(true);
 
     if (box && statusRes.data) {
       const d = statusRes.data;
@@ -5510,8 +5524,11 @@ export async function testFirebaseConnection() {
         box.style.background = 'rgba(46, 213, 115, 0.12)';
         box.style.border = '1px solid rgba(46, 213, 115, 0.3)';
         box.style.color = '#2ed573';
+        const appCheckLabel = initClientRes.appCheckActive
+          ? '🛡️ App Check Active (reCAPTCHA v3)'
+          : (recaptchaSiteKey && !appId ? '⚠️ App Check needs App ID' : 'App Check Optional');
         box.innerHTML = `<strong>🟢 Firebase Auth Configured &amp; Active!</strong><br>
-        <span style="font-size:12px;">Project ID: <code>${d.projectId}</code> | Web SDK: ${initClientRes.success ? 'Loaded &amp; Ready' : 'Pending SDK load'}</span><br>
+        <span style="font-size:12px;">Project ID: <code>${d.projectId}</code> | Web SDK: ${initClientRes.success ? 'Loaded &amp; Ready' : 'Pending SDK load'} | ${appCheckLabel}</span><br>
         <span style="font-size:12px;">Staff members can now sign in with Email/Password or Google Single Sign-On.</span>`;
       } else {
         box.style.background = 'rgba(255, 179, 0, 0.12)';

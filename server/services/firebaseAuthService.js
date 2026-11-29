@@ -303,6 +303,8 @@ class FirebaseAuthService {
       const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY;
       const projectId = key.project_id || settings.firebaseProjectId;
       const authDomain = settings.firebaseAuthDomain || `${projectId}.firebaseapp.com`;
+      const appId = settings.firebaseAppId || process.env.FIREBASE_APP_ID || '';
+      const recaptchaSiteKey = settings.firebaseRecaptchaSiteKey || process.env.FIREBASE_RECAPTCHA_SITE_KEY || '';
 
       if (!apiKey || !projectId) return { success: false, error: 'Missing apiKey or projectId' };
 
@@ -359,8 +361,14 @@ class FirebaseAuthService {
     const app = initializeApp({
       apiKey: '${apiKey}',
       authDomain: '${authDomain}',
-      projectId: '${projectId}'
+      projectId: '${projectId}'${appId ? `,\n      appId: '${appId}'` : ''}
     });
+    if ('${appId}' && '${recaptchaSiteKey}') {
+      try {
+        const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
+        initializeAppCheck(app, { provider: new ReCaptchaV3Provider('${recaptchaSiteKey}'), isTokenAutoRefreshEnabled: true });
+      } catch (_) {}
+    }
     const auth = getAuth(app);
     const provider = new GoogleAuthProvider();
     provider.addScope('email');

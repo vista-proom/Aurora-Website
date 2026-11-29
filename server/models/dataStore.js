@@ -289,6 +289,7 @@ const DEFAULT_SETTINGS = {
   firebaseApiKey: process.env.FIREBASE_API_KEY || "AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs",
   firebaseAuthDomain: "aurora-group-ae765.firebaseapp.com",
   firebaseAppId: process.env.FIREBASE_APP_ID || "",
+  firebaseRecaptchaProvider: process.env.FIREBASE_RECAPTCHA_PROVIDER || "enterprise",
   firebaseRecaptchaSiteKey: process.env.FIREBASE_RECAPTCHA_SITE_KEY || "",
   enableTeamDirectory: false,
   metrics: {

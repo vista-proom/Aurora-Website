@@ -5223,6 +5223,9 @@ async function loadAdminSettings() {
       if (document.getElementById('settingsFirebaseAppId')) {
         document.getElementById('settingsFirebaseAppId').value = s.firebaseAppId || '';
       }
+      if (document.getElementById('settingsFirebaseRecaptchaProvider')) {
+        document.getElementById('settingsFirebaseRecaptchaProvider').value = s.firebaseRecaptchaProvider || 'enterprise';
+      }
       if (document.getElementById('settingsFirebaseRecaptchaSiteKey')) {
         document.getElementById('settingsFirebaseRecaptchaSiteKey').value = s.firebaseRecaptchaSiteKey || '';
       }
@@ -5452,6 +5455,7 @@ export async function saveSettings(e) {
   const firebaseApiKeyEl = document.getElementById('settingsFirebaseApiKey');
   const firebaseAuthDomainEl = document.getElementById('settingsFirebaseAuthDomain');
   const firebaseAppIdEl = document.getElementById('settingsFirebaseAppId');
+  const firebaseRecaptchaProviderEl = document.getElementById('settingsFirebaseRecaptchaProvider');
   const firebaseRecaptchaSiteKeyEl = document.getElementById('settingsFirebaseRecaptchaSiteKey');
   const teamToggleEl = document.getElementById('settingsEnableTeamDirectory');
 
@@ -5471,6 +5475,7 @@ export async function saveSettings(e) {
   if (firebaseApiKeyEl?.value?.trim()) updates.firebaseApiKey = firebaseApiKeyEl.value.trim();
   if (firebaseAuthDomainEl?.value?.trim()) updates.firebaseAuthDomain = firebaseAuthDomainEl.value.trim();
   if (firebaseAppIdEl) updates.firebaseAppId = firebaseAppIdEl.value.trim();
+  if (firebaseRecaptchaProviderEl?.value) updates.firebaseRecaptchaProvider = firebaseRecaptchaProviderEl.value;
   if (firebaseRecaptchaSiteKeyEl) updates.firebaseRecaptchaSiteKey = firebaseRecaptchaSiteKeyEl.value.trim();
 
   try {
@@ -5502,6 +5507,7 @@ export async function testFirebaseConnection() {
   const apiKey = document.getElementById('settingsFirebaseApiKey')?.value?.trim();
   const authDomain = document.getElementById('settingsFirebaseAuthDomain')?.value?.trim();
   const appId = document.getElementById('settingsFirebaseAppId')?.value?.trim();
+  const recaptchaProvider = document.getElementById('settingsFirebaseRecaptchaProvider')?.value || 'enterprise';
   const recaptchaSiteKey = document.getElementById('settingsFirebaseRecaptchaSiteKey')?.value?.trim();
 
   if (projectId || apiKey || authDomain || appId || recaptchaSiteKey) {
@@ -5509,6 +5515,7 @@ export async function testFirebaseConnection() {
       firebaseProjectId: projectId,
       firebaseApiKey: apiKey,
       firebaseAuthDomain: authDomain,
+      firebaseRecaptchaProvider: recaptchaProvider,
       ...(appId !== undefined ? { firebaseAppId: appId } : {}),
       ...(recaptchaSiteKey !== undefined ? { firebaseRecaptchaSiteKey: recaptchaSiteKey } : {})
     });

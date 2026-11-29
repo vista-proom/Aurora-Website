@@ -304,6 +304,7 @@ class FirebaseAuthService {
       const projectId = key.project_id || settings.firebaseProjectId;
       const authDomain = settings.firebaseAuthDomain || `${projectId}.firebaseapp.com`;
       const appId = settings.firebaseAppId || process.env.FIREBASE_APP_ID || '';
+      const recaptchaProvider = settings.firebaseRecaptchaProvider || process.env.FIREBASE_RECAPTCHA_PROVIDER || 'enterprise';
       const recaptchaSiteKey = settings.firebaseRecaptchaSiteKey || process.env.FIREBASE_RECAPTCHA_SITE_KEY || '';
 
       if (!apiKey || !projectId) return { success: false, error: 'Missing apiKey or projectId' };
@@ -365,8 +366,9 @@ class FirebaseAuthService {
     });
     if ('${appId}' && '${recaptchaSiteKey}') {
       try {
-        const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
-        initializeAppCheck(app, { provider: new ReCaptchaV3Provider('${recaptchaSiteKey}'), isTokenAutoRefreshEnabled: true });
+        const { initializeAppCheck, ReCaptchaV3Provider, ReCaptchaEnterpriseProvider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
+        const p = '${recaptchaProvider}' === 'v3' ? new ReCaptchaV3Provider('${recaptchaSiteKey}') : new ReCaptchaEnterpriseProvider('${recaptchaSiteKey}');
+        initializeAppCheck(app, { provider: p, isTokenAutoRefreshEnabled: true });
       } catch (_) {}
     }
     const auth = getAuth(app);

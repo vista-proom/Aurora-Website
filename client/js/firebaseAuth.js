@@ -48,16 +48,20 @@ export async function initFirebaseClient(forceReload = false) {
 
     const app = getApps().length === 0 ? initializeApp(currentConfig) : getApps()[0];
 
-    // Optional Firebase App Check (reCAPTCHA v3) — activates automatically once appId + site key are configured
+    // Optional Firebase App Check (Fraud Defense Enterprise or reCAPTCHA v3)
     const recaptchaSiteKey = settings.firebaseRecaptchaSiteKey || window.AURORA_RECAPTCHA_SITE_KEY;
+    const recaptchaProvider = settings.firebaseRecaptchaProvider || 'enterprise';
     if (recaptchaSiteKey && !appCheckInitialized) {
       if (!currentConfig.appId) {
         console.warn('[Firebase App Check Warning]: firebaseAppId is required alongside firebaseRecaptchaSiteKey.');
       } else {
         try {
-          const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
+          const { initializeAppCheck, ReCaptchaV3Provider, ReCaptchaEnterpriseProvider } = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check.js');
+          const provider = recaptchaProvider === 'v3'
+            ? new ReCaptchaV3Provider(recaptchaSiteKey)
+            : new ReCaptchaEnterpriseProvider(recaptchaSiteKey);
           initializeAppCheck(app, {
-            provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+            provider,
             isTokenAutoRefreshEnabled: true
           });
           appCheckInitialized = true;

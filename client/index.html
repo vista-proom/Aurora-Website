@@ -2078,17 +2078,26 @@
                   </div>
                 </div>
 
-                <div class="grid grid-2" style="gap:20px; margin-top:14px;">
+                <div class="grid grid-3" style="gap:20px; margin-top:14px;">
                   <div class="form-group">
-                    <label class="form-label">Firebase Web App ID (<code>appId</code> — Required for App Check)</label>
+                    <label class="form-label">Firebase Web App ID (<code>appId</code>)</label>
                     <input type="text" id="settingsFirebaseAppId" class="form-input" dir="ltr" placeholder="1:1234567890:web:abcdef123456">
-                    <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">From Firebase Console &gt; Project Settings &gt; General &gt; Your apps &gt; App ID</div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Project Settings &gt; General &gt; Your apps &gt; App ID</div>
                   </div>
 
                   <div class="form-group">
-                    <label class="form-label">App Check reCAPTCHA v3 Site Key</label>
+                    <label class="form-label">App Check Provider</label>
+                    <select id="settingsFirebaseRecaptchaProvider" class="form-input" dir="ltr">
+                      <option value="enterprise">Fraud Defense / Enterprise (Recommended)</option>
+                      <option value="v3">reCAPTCHA v3 Classic (Secret Key)</option>
+                    </select>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Match whichever provider you enabled in Firebase App Check</div>
+                  </div>
+
+                  <div class="form-group">
+                    <label class="form-label">App Check Site Key</label>
                     <input type="text" id="settingsFirebaseRecaptchaSiteKey" class="form-input" dir="ltr" placeholder="6Lc...">
-                    <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Public reCAPTCHA v3 Site Key (never paste the Secret Key here — paste Secret Key in Firebase App Check)</div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Public Key ID / Site Key (starts with <code>6L...</code>)</div>
                   </div>
                 </div>
 

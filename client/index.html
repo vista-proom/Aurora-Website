@@ -2004,27 +2004,32 @@
                     <button type="button" class="btn btn-sm btn-secondary" onclick="window.auroraCopyAppsScript()">📋 Copy Code</button>
                   </div>
                   <ol style="font-size:0.84rem; color:var(--text-muted); line-height:1.6; margin:0 0 12px 20px; padding:0;">
-                    <li>Open your Google Sheet &gt; Click <strong>Extensions &gt; Apps Script</strong>.</li>
+                    <li>Open your Google Sheet (with <strong>CRM</strong> and <strong>KYC</strong> tabs) &gt; Click <strong>Extensions &gt; Apps Script</strong>.</li>
                     <li>Delete any code in the editor and paste the snippet below, then click <strong>Save (Ctrl+S)</strong>.</li>
-                    <li>Click <strong>Deploy &gt; New deployment &gt; Select type &gt; Web app</strong>.</li>
+                    <li>Click <strong>Deploy &gt; New deployment &gt; Select type &gt; Web app</strong> (or <strong>Manage deployments &gt; Edit ✏️ &gt; New version</strong> if updating).</li>
                     <li>Set <em>Execute as:</em> <strong>Me</strong>, and <em>Who has access:</em> <strong>Anyone</strong>.</li>
                     <li>Click <strong>Deploy</strong>, copy the <strong>Web App URL</strong>, and paste it into the "Apps Script Webhook URL" field above!</li>
                   </ol>
-                  <textarea id="appsScriptCodeSnippet" class="form-textarea" rows="7" readonly style="font-family:monospace; font-size:11px; background:var(--surface-raised); color:var(--text-primary); cursor:text;" dir="ltr">function doPost(e) {
+                  <textarea id="appsScriptCodeSnippet" class="form-textarea" rows="9" readonly style="font-family:monospace; font-size:11px; background:var(--surface-raised); color:var(--text-primary); cursor:text;" dir="ltr">function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
+    if (data.action === 'ping' || data.test) {
+      return ContentService.createTextOutput(JSON.stringify({ status: 'success', sheets: ['CRM', 'KYC'] })).setMimeType(ContentService.MimeType.JSON);
+    }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheetName = data.sheet || (data.type === 'inquiry' ? 'Contact Inquiries' : 'Briefs');
+    var sheetName = data.type === 'inquiry' ? 'CRM' : (data.type === 'brief' ? 'KYC' : (data.sheet || 'CRM'));
     var sheet = ss.getSheetByName(sheetName) || ss.insertSheet(sheetName);
     if (sheet.getLastRow() === 0) {
-      if (sheetName === 'Contact Inquiries') {
+      if (sheetName === 'CRM') {
         sheet.appendRow(['Timestamp', 'Full Name', 'Brand Name', 'Phone', 'Email', 'Services', 'Industry', 'Budget', 'Message']);
       } else {
         sheet.appendRow(['Timestamp', 'Brief Token', 'Full Name', 'Role', 'Brand Name', 'Phone', 'Email', 'Budget', 'Business Model', 'Years', 'Branches', 'Differentiator', '6-Month Goal', 'KPIs', 'Social Links', 'Assets Ready', 'Drive Link', 'Admired Brands', 'Taste Dislikes', 'Meeting Venue', 'Meeting Date', 'Attendees', 'Status']);
       }
     }
-    sheet.appendRow(data.row);
-    return ContentService.createTextOutput(JSON.stringify({ status: 'success' })).setMimeType(ContentService.MimeType.JSON);
+    if (Array.isArray(data.row)) {
+      sheet.appendRow(data.row);
+    }
+    return ContentService.createTextOutput(JSON.stringify({ status: 'success', sheet: sheetName })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() })).setMimeType(ContentService.MimeType.JSON);
   }

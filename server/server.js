@@ -215,28 +215,22 @@ async function hydrateServicesFromFirestore() {
   }
 }
 
-// Cloud Firestore Hydration Middleware for Structured Collections
+// Cloud Hydration Middleware for Lightweight Public Collections (60s cache, zero activity_logs drain)
 let lastCoreFirestoreSyncTs = 0;
 app.use('/api', async (req, res, next) => {
-  if (Date.now() - lastCoreFirestoreSyncTs < 8000) return next();
+  if (Date.now() - lastCoreFirestoreSyncTs < 60000) return next();
   lastCoreFirestoreSyncTs = Date.now();
   try {
-    const [users, settings, industries, services, marquee, logs] = await Promise.all([
-      firebaseDbService.fetchUsers(),
+    const [settings, industries, marquee] = await Promise.all([
       firebaseDbService.fetchSettings(),
       firebaseDbService.fetchIndustries(),
-      firebaseDbService.fetchServices(),
-      firebaseDbService.fetchMarquee(),
-      firebaseDbService.fetchActivityLogs()
+      firebaseDbService.fetchMarquee()
     ]);
-    if (users && users.length) store.replaceUsers(users);
     if (settings) store.replaceSettings(settings);
     if (industries && industries.length) store.replaceIndustries(industries);
-    if (services && services.length) store.replaceServices(services);
     if (marquee) store.replaceMarquee(marquee);
-    if (logs && logs.length) store.replaceActivityLogs(logs);
   } catch (e) {
-    console.warn('[Firestore Core Hydrate Warning]:', e.message);
+    console.warn('[Core Hydrate Warning]:', e.message);
   }
   next();
 });
@@ -1653,7 +1647,11 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
     res.send(csv);
   });
 
-  app.get('/api/activity-logs', requireAuth(['super_admin'], ['canViewActivityLog']), (req, res) => {
+  app.get('/api/activity-logs', requireAuth(['super_admin'], ['canViewActivityLog']), async (req, res) => {
+    try {
+      const cloudLogs = await firebaseDbService.fetchActivityLogs();
+      if (cloudLogs && cloudLogs.length) store.replaceActivityLogs(cloudLogs);
+    } catch {}
     const logs = store.getActivityLogs();
     res.json({ success: true, count: logs.length, data: logs });
   });

@@ -284,7 +284,11 @@ const DEFAULT_SETTINGS = {
   instagramProduction: "@aurora__media_production",
   googleMapsUrl: "https://maps.google.com",
   workingHours: "Sunday – Thursday: 10:00 AM – 6:00 PM",
-  googleSheetsUrl: "https://docs.google.com/spreadsheets/d/your-google-sheet-id/edit",
+  googleSheetsUrl: process.env.GOOGLE_SHEETS_URL || "https://docs.google.com/spreadsheets/d/your-google-sheet-id/edit",
+  firebaseProjectId: process.env.FIREBASE_PROJECT_ID || "aurora-group-ae765",
+  firebaseApiKey: process.env.FIREBASE_API_KEY || "AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs",
+  firebaseAuthDomain: "aurora-group-ae765.firebaseapp.com",
+  enableTeamDirectory: false,
   metrics: {
     projectsVal: "150+",
     industriesVal: "5+",
@@ -1301,10 +1305,24 @@ class DataStoreV2 {
   }
 
   updateSettings(updates, actorEmail) {
-    const current = this.read(this.settingsFile);
-    const merged = { ...current, ...updates };
+    const current = this.read(this.settingsFile) || {};
+    const sanitizedUpdates = { ...updates };
+    // Never overwrite existing Firebase or Sheets keys with accidental empty strings from unrelated forms
+    ['firebaseProjectId', 'firebaseApiKey', 'firebaseAuthDomain', 'googleSheetsUrl', 'googleSheetsWebhookUrl', 'mongodbUri'].forEach(k => {
+      if (sanitizedUpdates[k] === '') {
+        delete sanitizedUpdates[k];
+      }
+    });
+    const merged = {
+      ...DEFAULT_SETTINGS,
+      ...current,
+      ...sanitizedUpdates
+    };
+    if (!merged.firebaseProjectId) merged.firebaseProjectId = DEFAULT_SETTINGS.firebaseProjectId;
+    if (!merged.firebaseApiKey) merged.firebaseApiKey = DEFAULT_SETTINGS.firebaseApiKey;
+    if (!merged.firebaseAuthDomain) merged.firebaseAuthDomain = `${merged.firebaseProjectId}.firebaseapp.com`;
     this.write(this.settingsFile, merged);
-    this.logActivity("Site Settings Modified", actorEmail, updates);
+    this.logActivity("Site Settings Modified", actorEmail, sanitizedUpdates);
     return merged;
   }
 

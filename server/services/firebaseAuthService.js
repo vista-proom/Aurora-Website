@@ -715,19 +715,18 @@ class FirebaseAuthService {
 
   getStatus() {
     const settings = store.getSettings() || {};
-    const hasConfig = Boolean(
-      settings.firebaseApiKey ||
-      settings.firebaseProjectId ||
-      process.env.FIREBASE_PROJECT_ID
-    );
+    const projectId = this.projectId || settings.firebaseProjectId || process.env.FIREBASE_PROJECT_ID || 'aurora-group-ae765';
+    const apiKey = settings.firebaseApiKey || process.env.FIREBASE_API_KEY || 'AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs';
+    const authDomain = settings.firebaseAuthDomain || `${projectId}.firebaseapp.com`;
+    const hasConfig = Boolean(this.isInitialized || (apiKey && projectId));
 
     return {
       initialized: this.isInitialized,
       configured: hasConfig,
       hasFullAdminAccess: Boolean(this.hasFullAdminAccess),
-      projectId: this.projectId || settings.firebaseProjectId || process.env.FIREBASE_PROJECT_ID || 'Not set',
-      apiKey: settings.firebaseApiKey ? `${settings.firebaseApiKey.slice(0, 8)}...` : 'Not set',
-      authDomain: settings.firebaseAuthDomain || 'Not set'
+      projectId,
+      apiKey: apiKey ? `${apiKey.slice(0, 8)}...` : 'Not set',
+      authDomain
     };
   }
 

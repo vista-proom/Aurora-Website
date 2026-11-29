@@ -25,8 +25,23 @@ class FirebaseDbService {
     this.isConnected = false;
     this.app = null;
     this.lastError = null;
+    this.firestoreCooldownUntil = 0;
     this.databaseUrl = DATABASE_URL;
     this.init();
+  }
+
+  canUseFirestore() {
+    return Boolean(this.firestore) && Date.now() >= this.firestoreCooldownUntil;
+  }
+
+  markFirestoreError(context, err) {
+    const msg = err?.message || String(err);
+    if (err?.code === 8 || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('Quota exceeded')) {
+      this.firestoreCooldownUntil = Date.now() + 5 * 60 * 1000;
+      console.warn(`[Firestore Quota Cooldown 5m - Falling back to RTDB] (${context}): ${msg}`);
+    } else {
+      console.warn(`[Firestore ${context} Warning]:`, msg);
+    }
   }
 
   async init() {
@@ -112,13 +127,13 @@ class FirebaseDbService {
     if (!this.isConnected || !this.firestore) {
       await this.init();
     }
-    if (!this.firestore) return null;
+    if (!this.canUseFirestore()) return null;
     try {
       const snap = await this.firestore.collection(collectionName).get();
       if (snap.empty) return null;
       return snap.docs.map(d => d.data());
     } catch (e) {
-      console.warn(`[Firestore Fetch ${collectionName} Warning]:`, e.message);
+      this.markFirestoreError(`Fetch ${collectionName}`, e);
       return null;
     }
   }
@@ -146,7 +161,7 @@ class FirebaseDbService {
   }
 
   async syncCollectionToFirestore(collectionName, items, idFn) {
-    if (!this.firestore || !Array.isArray(items)) return;
+    if (!this.canUseFirestore() || !Array.isArray(items)) return false;
     try {
       const colRef = this.firestore.collection(collectionName);
       const valid = items.filter(Boolean);
@@ -169,8 +184,10 @@ class FirebaseDbService {
         stale.slice(i, i + 400).forEach(d => batch.delete(d.ref));
         await batch.commit();
       }
+      return true;
     } catch (e) {
-      console.warn(`[Firestore Sync ${collectionName} Warning]:`, e.message);
+      this.markFirestoreError(`Sync ${collectionName}`, e);
+      return false;
     }
   }
 
@@ -257,7 +274,7 @@ class FirebaseDbService {
   }
 
   async syncUsers(users) {
-    if (!this.isConnected || !this.firestore) {
+    if (!this.isConnected || (!this.firestore && !this.db)) {
       await this.init();
     }
     if (!this.firestore && !this.db) return false;
@@ -265,77 +282,137 @@ class FirebaseDbService {
     const safe = (users || []).filter(Boolean).map(u => {
       const { password, ...s } = u;
       if (!s.photo || s.photo === '/assets/Image_error.jpg') s.photo = FALLBACK_AVATAR;
-      return s;
+      return JSON.parse(JSON.stringify(s));
     });
-    let firestoreSaved = false;
-    if (this.firestore) {
-      await this.syncCollectionToFirestore('users', safe, u => u.id || u.email);
-      firestoreSaved = true;
-    }
+    let savedAny = false;
     if (this.db) {
       try {
         await this.db.ref('users').set(safe);
+        savedAny = true;
       } catch (e) {
         console.warn('[Firebase RTDB Sync Users Warning]:', e.message);
       }
     }
-    console.log(`[Firebase DB] Synced ${safe.length} staff user(s) to Firestore & Realtime Database.`);
-    return firestoreSaved;
+    if (this.canUseFirestore()) {
+      const fsOk = await this.syncCollectionToFirestore('users', safe, u => u.id || u.email);
+      if (fsOk) savedAny = true;
+    }
+    return savedAny;
   }
 
   async upsertUser(user) {
     if (!user || (!user.id && !user.email)) return false;
-    if (!this.isConnected || !this.firestore) {
+    if (!this.isConnected || (!this.firestore && !this.db)) {
       await this.init();
     }
-    if (!this.firestore) return false;
-    try {
-      const FALLBACK_AVATAR = 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg';
-      const { password, ...safe } = user;
-      if (!safe.photo || safe.photo === '/assets/Image_error.jpg') safe.photo = FALLBACK_AVATAR;
-      const docId = String(safe.id || safe.email).replace(/[\/.#$\[\]]/g, '_');
-      await this.firestore.collection('users').doc(docId).set(JSON.parse(JSON.stringify(safe)), { merge: true });
-      if (this.db) {
-        try {
-          await this.db.ref(`users_by_id/${docId}`).set(JSON.parse(JSON.stringify(safe)));
-        } catch {}
+    if (!this.firestore && !this.db) return false;
+    const FALLBACK_AVATAR = 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg';
+    const { password, ...safe } = user;
+    if (!safe.photo || safe.photo === '/assets/Image_error.jpg') safe.photo = FALLBACK_AVATAR;
+    const cleanDoc = JSON.parse(JSON.stringify(safe));
+    const docId = String(cleanDoc.id || cleanDoc.email).replace(/[\/.#$\[\]]/g, '_');
+
+    let savedAny = false;
+    if (this.db) {
+      try {
+        const existingUsers = await this.fetchUsersFromRtdb() || [];
+        const cleanEmail = (cleanDoc.email || '').toLowerCase().trim();
+        const idx = existingUsers.findIndex(u => u && (u.id === cleanDoc.id || (u.email || '').toLowerCase().trim() === cleanEmail));
+        if (idx >= 0) {
+          existingUsers[idx] = { ...existingUsers[idx], ...cleanDoc };
+        } else {
+          existingUsers.push(cleanDoc);
+        }
+        await this.db.ref('users').set(existingUsers);
+        await this.db.ref(`users_by_id/${docId}`).set(cleanDoc);
+        savedAny = true;
+      } catch (e) {
+        console.warn('[RTDB Upsert User Warning]:', e.message);
       }
-      return true;
-    } catch (e) {
-      console.error('[Firestore Upsert User Error]:', e.message);
-      return false;
     }
+    if (this.canUseFirestore()) {
+      try {
+        await this.firestore.collection('users').doc(docId).set(cleanDoc, { merge: true });
+        savedAny = true;
+      } catch (e) {
+        this.markFirestoreError('Upsert User', e);
+      }
+    }
+    return savedAny;
   }
 
   async deleteUserDoc(userId, email) {
-    if (!this.isConnected || !this.firestore) {
+    if (!this.isConnected || (!this.firestore && !this.db)) {
       await this.init();
     }
-    if (!this.firestore) return false;
-    try {
-      const col = this.firestore.collection('users');
-      if (userId) {
-        const docId = String(userId).replace(/[\/.#$\[\]]/g, '_');
-        await col.doc(docId).delete();
-      }
-      if (email) {
-        const cleanEmail = String(email).toLowerCase().trim();
-        const snap = await col.get();
-        const matches = snap.docs.filter(d => (d.data()?.email || '').toLowerCase().trim() === cleanEmail);
-        for (const d of matches) {
-          await d.ref.delete();
+    if (!this.firestore && !this.db) return false;
+    const cleanEmail = email ? String(email).toLowerCase().trim() : '';
+    let deletedAny = false;
+
+    if (this.db) {
+      try {
+        const existingUsers = await this.fetchUsersFromRtdb() || [];
+        const filtered = existingUsers.filter(u => u && u.id !== userId && (u.email || '').toLowerCase().trim() !== cleanEmail);
+        await this.db.ref('users').set(filtered);
+        if (userId) {
+          const docId = String(userId).replace(/[\/.#$\[\]]/g, '_');
+          await this.db.ref(`users_by_id/${docId}`).remove();
         }
+        deletedAny = true;
+      } catch (e) {
+        console.warn('[RTDB Delete User Warning]:', e.message);
       }
-      if (this.db) {
-        try {
-          const fresh = await this.fetchUsers();
-          if (fresh) await this.db.ref('users').set(fresh);
-        } catch {}
+    }
+    if (this.canUseFirestore()) {
+      try {
+        const col = this.firestore.collection('users');
+        if (userId) {
+          const docId = String(userId).replace(/[\/.#$\[\]]/g, '_');
+          await col.doc(docId).delete();
+        }
+        if (cleanEmail) {
+          const snap = await col.get();
+          const matches = snap.docs.filter(d => (d.data()?.email || '').toLowerCase().trim() === cleanEmail);
+          for (const d of matches) {
+            await d.ref.delete();
+          }
+        }
+        deletedAny = true;
+      } catch (e) {
+        this.markFirestoreError('Delete User', e);
       }
-      return true;
+    }
+    return deletedAny;
+  }
+
+  async fetchUsersFromRtdb() {
+    if (!this.isConnected || !this.db) await this.init();
+    if (!this.db) return null;
+    try {
+      const [usersSnap, byIdSnap] = await Promise.all([
+        this.db.ref('users').once('value'),
+        this.db.ref('users_by_id').once('value')
+      ]);
+      const byEmail = new Map();
+      const rawUsers = usersSnap.val();
+      const list = !rawUsers ? [] : (Array.isArray(rawUsers) ? rawUsers.filter(Boolean) : Object.values(rawUsers).filter(Boolean));
+      list.forEach(u => {
+        if (u && u.email) byEmail.set(u.email.toLowerCase().trim(), u);
+      });
+      const rawById = byIdSnap.val();
+      if (rawById && typeof rawById === 'object') {
+        Object.values(rawById).filter(Boolean).forEach(u => {
+          if (u && u.email) {
+            const k = u.email.toLowerCase().trim();
+            byEmail.set(k, { ...(byEmail.get(k) || {}), ...u });
+          }
+        });
+      }
+      const merged = Array.from(byEmail.values());
+      return merged.length ? merged : null;
     } catch (e) {
-      console.error('[Firestore Delete User Error]:', e.message);
-      return false;
+      console.warn('[RTDB Fetch Users Warning]:', e.message);
+      return null;
     }
   }
 
@@ -396,6 +473,20 @@ class FirebaseDbService {
       fsList.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
       return fsList;
     }
+    if (!this.isConnected || !this.db) await this.init();
+    if (this.db) {
+      try {
+        const snap = await this.db.ref('services').once('value');
+        const val = snap.val();
+        if (val) {
+          const arr = Array.isArray(val) ? val.filter(Boolean) : Object.values(val).filter(Boolean);
+          arr.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+          if (arr.length) return arr;
+        }
+      } catch (e) {
+        console.warn('[RTDB Fetch Services Warning]:', e.message);
+      }
+    }
     return null;
   }
 
@@ -406,22 +497,30 @@ class FirebaseDbService {
     if (!this.isConnected || !this.db) return;
     try {
       await this.db.ref('marquee').set(marquee);
-      if (this.firestore && marquee) {
+      if (this.canUseFirestore() && marquee) {
         await this.firestore.collection('site_content').doc('marquee').set(JSON.parse(JSON.stringify(marquee)));
       }
     } catch (e) {
-      console.warn('[Firebase DB Sync Marquee Error]:', e.message);
+      this.markFirestoreError('Sync Marquee', e);
     }
   }
 
   async fetchMarquee() {
-    if (!this.isConnected || !this.firestore) await this.init();
-    if (this.firestore) {
+    if (!this.isConnected) await this.init();
+    if (this.canUseFirestore()) {
       try {
         const doc = await this.firestore.collection('site_content').doc('marquee').get();
         if (doc.exists) return doc.data();
       } catch (e) {
-        console.warn('[Firestore Fetch Marquee Warning]:', e.message);
+        this.markFirestoreError('Fetch Marquee', e);
+      }
+    }
+    if (this.db) {
+      try {
+        const snap = await this.db.ref('marquee').once('value');
+        if (snap.exists()) return snap.val();
+      } catch (e) {
+        console.warn('[RTDB Fetch Marquee Warning]:', e.message);
       }
     }
     return null;
@@ -429,50 +528,98 @@ class FirebaseDbService {
 
   async syncSettings(settings) {
     if (!this.isConnected || !this.db) await this.init();
-    if (!this.firestore || !settings) return;
-    try {
-      const { firebasePrivateKey, googlePrivateKey, ...safe } = settings;
-      await this.firestore.collection('site_content').doc('settings').set(JSON.parse(JSON.stringify(safe)));
-    } catch (e) {
-      console.warn('[Firestore Sync Settings Warning]:', e.message);
+    if (!settings) return;
+    const { firebasePrivateKey, googlePrivateKey, ...safe } = settings;
+    const clean = JSON.parse(JSON.stringify(safe));
+    if (this.db) {
+      try {
+        await this.db.ref('settings').set(clean);
+      } catch (e) {
+        console.warn('[RTDB Sync Settings Warning]:', e.message);
+      }
+    }
+    if (this.canUseFirestore()) {
+      try {
+        await this.firestore.collection('site_content').doc('settings').set(clean);
+      } catch (e) {
+        this.markFirestoreError('Sync Settings', e);
+      }
     }
   }
 
   async fetchSettings() {
-    if (!this.isConnected || !this.firestore) await this.init();
-    if (this.firestore) {
+    if (!this.isConnected) await this.init();
+    if (this.canUseFirestore()) {
       try {
         const doc = await this.firestore.collection('site_content').doc('settings').get();
         if (doc.exists) return doc.data();
       } catch (e) {
-        console.warn('[Firestore Fetch Settings Warning]:', e.message);
+        this.markFirestoreError('Fetch Settings', e);
+      }
+    }
+    if (this.db) {
+      try {
+        const snap = await this.db.ref('settings').once('value');
+        if (snap.exists()) return snap.val();
+      } catch (e) {
+        console.warn('[RTDB Fetch Settings Warning]:', e.message);
       }
     }
     return null;
   }
 
   async fetchUsers() {
-    return await this.fetchCollectionFromFirestore('users');
+    const fsUsers = await this.fetchCollectionFromFirestore('users');
+    if (fsUsers && fsUsers.length) return fsUsers;
+    return await this.fetchUsersFromRtdb();
   }
 
   async fetchIndustries() {
-    if (!this.isConnected || !this.firestore) await this.init();
-    if (this.firestore) {
+    if (!this.isConnected) await this.init();
+    if (this.canUseFirestore()) {
       try {
         const doc = await this.firestore.collection('industries').doc('tags').get();
         if (doc.exists && Array.isArray(doc.data()?.tags)) return doc.data().tags;
       } catch (e) {
-        console.warn('[Firestore Fetch Industries Warning]:', e.message);
+        this.markFirestoreError('Fetch Industries', e);
+      }
+    }
+    if (this.db) {
+      try {
+        const snap = await this.db.ref('industries').once('value');
+        const val = snap.val();
+        if (Array.isArray(val) && val.length) return val;
+      } catch (e) {
+        console.warn('[RTDB Fetch Industries Warning]:', e.message);
       }
     }
     return null;
   }
 
   async fetchActivityLogs() {
-    const fsList = await this.fetchCollectionFromFirestore('activity_logs');
-    if (fsList && fsList.length) {
-      fsList.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
-      return fsList;
+    if (!this.isConnected) await this.init();
+    if (this.canUseFirestore()) {
+      try {
+        const bundleDoc = await this.firestore.collection('site_content').doc('activity_logs_bundle').get();
+        if (bundleDoc.exists && Array.isArray(bundleDoc.data()?.logs)) {
+          return bundleDoc.data().logs;
+        }
+      } catch (e) {
+        this.markFirestoreError('Fetch ActivityLogs Bundle', e);
+      }
+    }
+    if (this.db) {
+      try {
+        const snap = await this.db.ref('activity_logs_list').once('value');
+        const val = snap.val();
+        if (val) {
+          const arr = Array.isArray(val) ? val.filter(Boolean) : Object.values(val).filter(Boolean);
+          arr.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+          if (arr.length) return arr;
+        }
+      } catch (e) {
+        console.warn('[RTDB Fetch ActivityLogs Warning]:', e.message);
+      }
     }
     return null;
   }
@@ -484,24 +631,24 @@ class FirebaseDbService {
     if (!this.isConnected || !this.db) return;
     try {
       await this.db.ref('site_content').set(content);
-      if (this.firestore && content) {
+      if (this.canUseFirestore() && content) {
         await this.firestore.collection('site_content').doc('main').set(JSON.parse(JSON.stringify(content)));
       }
     } catch (e) {
-      console.warn('[Firebase DB Sync Content Error]:', e.message);
+      this.markFirestoreError('Sync SiteContent', e);
     }
   }
 
   async fetchSiteContent() {
-    if (!this.isConnected || !this.firestore) {
+    if (!this.isConnected) {
       await this.init();
     }
-    if (this.firestore) {
+    if (this.canUseFirestore()) {
       try {
         const doc = await this.firestore.collection('site_content').doc('main').get();
         if (doc.exists) return doc.data();
       } catch (e) {
-        console.warn('[Firestore Fetch SiteContent Warning]:', e.message);
+        this.markFirestoreError('Fetch SiteContent', e);
       }
     }
     if (!this.isConnected || !this.db) return null;
@@ -623,11 +770,11 @@ class FirebaseDbService {
     try {
       const list = Array.isArray(industries) ? industries : [];
       await this.db.ref('industries').set(list);
-      if (this.firestore) {
+      if (this.canUseFirestore()) {
         await this.firestore.collection('industries').doc('tags').set({ tags: list, updatedAt: new Date().toISOString() });
       }
     } catch (e) {
-      console.warn('[Firebase DB Sync Industries Error]:', e.message);
+      this.markFirestoreError('Sync Industries', e);
     }
   }
 
@@ -636,11 +783,21 @@ class FirebaseDbService {
       await this.init();
     }
     if (!this.isConnected || !this.db) return;
+    const list = Array.isArray(logs) ? JSON.parse(JSON.stringify(logs.slice(0, 200))) : [];
     try {
-      const list = Array.isArray(logs) ? logs.slice(0, 500) : [];
-      await this.syncCollectionToFirestore('activity_logs', list, (l, idx) => l.id || `log-${idx}`);
+      await this.db.ref('activity_logs_list').set(list);
     } catch (e) {
-      console.warn('[Firebase DB Sync Activity Logs Error]:', e.message);
+      console.warn('[RTDB Sync Activity Logs Warning]:', e.message);
+    }
+    if (this.canUseFirestore()) {
+      try {
+        await this.firestore.collection('site_content').doc('activity_logs_bundle').set({
+          logs: list,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        this.markFirestoreError('Sync ActivityLogs Bundle', e);
+      }
     }
   }
 
@@ -648,10 +805,6 @@ class FirebaseDbService {
     if (!this.isConnected || !this.db || !log) return;
     try {
       await this.db.ref('activity_logs').push(log);
-      if (this.firestore) {
-        const docId = String(log.id || `log-${Date.now()}`).replace(/[\/.#$\[\]]/g, '_');
-        await this.firestore.collection('activity_logs').doc(docId).set(JSON.parse(JSON.stringify(log)));
-      }
     } catch (e) {
       console.warn('[Firebase DB Sync Log Error]:', e.message);
     }

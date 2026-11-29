@@ -5443,13 +5443,7 @@ export async function saveSettings(e) {
   const teamToggleEl = document.getElementById('settingsEnableTeamDirectory');
 
   const updates = {
-    googleSheetsUrl: sheetUrlEl ? sheetUrlEl.value.trim() : '',
-    googleSheetsWebhookUrl: webhookUrlEl ? webhookUrlEl.value.trim() : '',
-    mongodbUri: mongoUriEl ? mongoUriEl.value.trim() : '',
-    firebaseProjectId: firebaseProjectIdEl ? firebaseProjectIdEl.value.trim() : '',
-    firebaseApiKey: firebaseApiKeyEl ? firebaseApiKeyEl.value.trim() : '',
-    firebaseAuthDomain: firebaseAuthDomainEl ? firebaseAuthDomainEl.value.trim() : '',
-    enableTeamDirectory: teamToggleEl ? teamToggleEl.checked : true,
+    enableTeamDirectory: teamToggleEl ? teamToggleEl.checked : false,
     officeVenue: form?.officeVenue?.value?.trim() || 'Sharks Office Space',
     addressStreet: form?.addressStreet?.value?.trim() || 'Abdelsalam El Shazly St, above Next Bank',
     city: form?.city?.value?.trim() || 'Egypt',
@@ -5457,6 +5451,12 @@ export async function saveSettings(e) {
     contactPhone: form?.contactPhone?.value?.trim() || '+20 15 59192858',
     contactEmail: form?.contactEmail?.value?.trim() || 'contact.aurora.egy@gmail.com'
   };
+  if (sheetUrlEl?.value?.trim()) updates.googleSheetsUrl = sheetUrlEl.value.trim();
+  if (webhookUrlEl?.value?.trim()) updates.googleSheetsWebhookUrl = webhookUrlEl.value.trim();
+  if (mongoUriEl?.value?.trim()) updates.mongodbUri = mongoUriEl.value.trim();
+  if (firebaseProjectIdEl?.value?.trim()) updates.firebaseProjectId = firebaseProjectIdEl.value.trim();
+  if (firebaseApiKeyEl?.value?.trim()) updates.firebaseApiKey = firebaseApiKeyEl.value.trim();
+  if (firebaseAuthDomainEl?.value?.trim()) updates.firebaseAuthDomain = firebaseAuthDomainEl.value.trim();
 
   try {
     const res = await api.updateSettings(updates);

@@ -21,10 +21,10 @@ export async function initFirebaseClient() {
     const sRes = await api.fetchSettings();
     const settings = sRes?.data || {};
 
-    // Check if Firebase Web Config is present
-    const apiKey = settings.firebaseApiKey || window.AURORA_FIREBASE_API_KEY;
-    const projectId = settings.firebaseProjectId || window.AURORA_FIREBASE_PROJECT_ID;
-    const authDomain = settings.firebaseAuthDomain || (projectId ? `${projectId}.firebaseapp.com` : null);
+    // Check Firebase Web Config with built-in production project fallbacks
+    const apiKey = settings.firebaseApiKey || window.AURORA_FIREBASE_API_KEY || 'AIzaSyBClzWRwScLw4HrhiC8_IbCdTtwcnpcEBs';
+    const projectId = settings.firebaseProjectId || window.AURORA_FIREBASE_PROJECT_ID || 'aurora-group-ae765';
+    const authDomain = settings.firebaseAuthDomain || `${projectId}.firebaseapp.com`;
 
     if (!apiKey || !projectId) {
       console.log('[Firebase Client] Firebase Web Config not yet configured in Super Admin settings.');

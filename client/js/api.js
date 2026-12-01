@@ -689,3 +689,16 @@ export async function saveMarquee(data) {
   });
   return res.json();
 }
+
+// -----------------------------------------------------------------------------
+// AUTOMATIC TRANSLATION PLUGIN API
+// -----------------------------------------------------------------------------
+export async function translateBatch(texts = [], targetLang = 'ar', sourceLang = 'auto') {
+  const res = await fetch(`${BASE_URL}/translate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ texts, targetLang, sourceLang })
+  });
+  return res.json();
+}
+

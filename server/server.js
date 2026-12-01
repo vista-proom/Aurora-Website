@@ -30,6 +30,7 @@ import { dbService } from './services/dbService.js';
 import { firebaseAuthService } from './services/firebaseAuthService.js';
 import { firebaseDbService } from './services/firebaseDbService.js';
 import { cloudinaryService } from './services/cloudinaryService.js';
+import { autoTranslateProject, autoTranslateServicePayload, translateBatch } from './services/autoTranslateService.js';
 import {
   hashPassword,
   verifyPassword,
@@ -982,6 +983,29 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   });
 
   // -----------------------------------------------------------------------------
+  // Automatic Translation Plugin Endpoint (Batch EN <-> AR with server-side cache)
+  const translateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false
+  });
+
+  app.post('/api/translate', translateLimiter, async (req, res) => {
+    try {
+      const texts = Array.isArray(req.body?.texts) ? req.body.texts : [];
+      const targetLang = req.body?.targetLang === 'en' ? 'en' : 'ar';
+      const sourceLang = ['en', 'ar', 'auto'].includes(req.body?.sourceLang) ? req.body.sourceLang : 'auto';
+      if (!texts.length) {
+        return res.json({ success: true, translations: {} });
+      }
+      const translations = await translateBatch(texts, targetLang, sourceLang);
+      res.json({ success: true, translations });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // 6. SERVICES (Protected Management)
   // -----------------------------------------------------------------------------
   app.get('/api/services', async (req, res) => {
@@ -993,7 +1017,8 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
 
   app.post('/api/services', requireAuth(['super_admin']), async (req, res) => {
     await hydrateServicesFromFirestore();
-    const newService = store.addService(req.body, req.authUser.email);
+    const translatedBody = await autoTranslateServicePayload(req.body);
+    const newService = store.addService(translatedBody, req.authUser.email);
     await Promise.allSettled([
       firebaseDbService.syncServices(store.getServices()),
       firebaseDbService.syncActivityLogs(store.getActivityLogs())
@@ -1003,7 +1028,9 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
 
   app.put('/api/services/:id', requireAuth(['super_admin']), async (req, res) => {
     await hydrateServicesFromFirestore();
-    const updated = store.updateService(req.params.id, req.body, req.authUser.email);
+    const existingService = (store.getServices() || []).find(s => s.id === req.params.id) || null;
+    const translatedBody = await autoTranslateServicePayload(req.body, existingService);
+    const updated = store.updateService(req.params.id, translatedBody, req.authUser.email);
     if (!updated) {
       return res.status(404).json({ success: false, error: 'Service not found' });
     }
@@ -1149,7 +1176,8 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
     try {
       await ensureProjectsHydrated();
       const authorEmail = req.authUser.email;
-      const body = await uploadProjectMediaToCloudinary(req.body);
+      const uploaded = await uploadProjectMediaToCloudinary(req.body);
+      const body = await autoTranslateProject(uploaded);
 
       const newProject = store.addProject(body, authorEmail);
       await Promise.allSettled([
@@ -1188,7 +1216,9 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   app.patch('/api/projects/:id', requireAuth(['super_admin', 'manager'], ['canEditProjects']), async (req, res) => {
     try {
       await ensureProjectsHydrated();
-      const updates = await uploadProjectMediaToCloudinary(req.body);
+      const existing = (store.getProjects('all') || []).find(p => p.id === req.params.id) || null;
+      const uploaded = await uploadProjectMediaToCloudinary(req.body);
+      const updates = await autoTranslateProject(uploaded, existing);
       const updated = store.updateProject(req.params.id, updates, req.authUser.email);
       if (!updated) return res.status(404).json({ success: false, error: 'Project not found' });
       await firebaseDbService.syncProjects(store.getProjects('all'));
@@ -1201,7 +1231,9 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
   app.put('/api/projects/:id', requireAuth(['super_admin', 'manager'], ['canEditProjects']), async (req, res) => {
     try {
       await ensureProjectsHydrated();
-      const updates = await uploadProjectMediaToCloudinary(req.body);
+      const existing = (store.getProjects('all') || []).find(p => p.id === req.params.id) || null;
+      const uploaded = await uploadProjectMediaToCloudinary(req.body);
+      const updates = await autoTranslateProject(uploaded, existing);
       const updated = store.updateProject(req.params.id, updates, req.authUser.email);
       if (!updated) return res.status(404).json({ success: false, error: 'Project not found' });
       await firebaseDbService.syncProjects(store.getProjects('all'));

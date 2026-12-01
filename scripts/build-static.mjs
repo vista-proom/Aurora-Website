@@ -39,10 +39,12 @@ const jsDir = path.join(OUT, 'js');
 const jsMap = new Map();
 if (fs.existsSync(jsDir)) {
   const allJs = fs.readdirSync(jsDir).filter(f => f.endsWith('.js'));
-  const leaves = allJs.filter(f => f !== 'app.js' && f !== 'firebaseAuth.js');
+  const nonLeaves = new Set(['app.js', 'firebaseAuth.js', 'autoTranslate.js']);
+  const leaves = allJs.filter(f => !nonLeaves.has(f));
   const ordered = [
     ...leaves,
     ...(allJs.includes('firebaseAuth.js') ? ['firebaseAuth.js'] : []),
+    ...(allJs.includes('autoTranslate.js') ? ['autoTranslate.js'] : []),
     ...(allJs.includes('app.js') ? ['app.js'] : [])
   ];
 

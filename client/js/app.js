@@ -9,6 +9,7 @@ import { initRouter, navigateTo, setScreen, getAuthenticatedUser } from './route
 import { applyLanguage, toggleLanguage, setLanguage, getLanguage, t, translateIndustry, translateDeliverable } from './i18n.js';
 import * as api from './api.js';
 import * as firebaseAuth from './firebaseAuth.js';
+import { autoTranslateElement, ensureProjectsTranslatedInMemory, syncAutoTranslatePage, getCachedAr } from './autoTranslate.js';
 
 // Application State
 let activeProjects = [];
@@ -161,8 +162,9 @@ async function initApp() {
       }
     });
 
-    // 2. Initialize Language Engine
+    // 2. Initialize Language Engine & Auto-Translate Plugin
     applyLanguage(getLanguage());
+    syncAutoTranslatePage(getLanguage).catch(() => {});
 
     // 3. Bind Global Controls & Events
     bindGlobalControls();
@@ -389,6 +391,8 @@ async function onScreenChange(screenId, param) {
     await renderPublicTeamDirectory();
   } else if (screenId === 'teamProfile') {
     await renderPublicTeamProfile(param);
+  } else if (screenId === 'privacy' || screenId === 'terms') {
+    await syncAutoTranslatePage(getLanguage);
   } else if (screenId === 'brief') {
     currentBriefToken = param;
     await setupBriefScreen(param);
@@ -446,8 +450,10 @@ function renderCurrentScreenDynamicContent() {
   if (typeof updateBriefStepUI === 'function' && document.getElementById('screen-brief')?.style.display !== 'none') {
     updateBriefStepUI(false);
   }
+  renderFooterServices(cachedActiveServices);
   loadPublicServices();
   hydrateSiteContent(false);
+  syncAutoTranslatePage(getLanguage).catch(() => {});
 }
 
 // -----------------------------------------------------------------------------
@@ -524,18 +530,35 @@ function initCookieConsent() {
 let cachedActiveServices = [];
 let cachedAgencySettings = null;
 
+const FOOTER_CURATED_SERVICES = [
+  { id: 'srv-3', matchRe: /strategy.*market\s*research/i, labelEn: 'Strategy and market research', labelAr: 'الاستراتيجية وتحليل السوق' },
+  { id: 'srv-4', matchRe: /brand\s*identity/i, labelEn: 'Brand Identity design', labelAr: 'تصميم الهوية البصرية' },
+  { id: 'srv-7', matchRe: /commercial.*video\s*production/i, labelEn: 'Commercial & Video Production', labelAr: 'تصوير الفيديو والإعلانات' },
+  { id: 'srv-12', matchRe: /event\s*coverage.*live\s*streaming/i, labelEn: 'Event Coverage & Live Streaming', labelAr: 'تغطية الفعاليات والإنتاج المباشر' },
+  { id: 'srv-9', matchRe: /post-?production.*mastering/i, labelEn: 'Post-Production & Final Mastering', labelAr: 'المونتاج والمعالجة النهائية' }
+];
+
 function renderFooterServices(services = cachedActiveServices) {
   const listEl = document.getElementById('footerServicesList');
-  if (!listEl || !Array.isArray(services)) return;
+  if (!listEl) return;
   const isAr = getLanguage() === 'ar';
-  const activeOnly = services
-    .filter(s => (s.isActive !== undefined ? Boolean(s.isActive) : (s.active !== false)))
-    .sort((a, b) => (a.order || 0) - (b.order || 0));
+  const hasLoadedServices = Array.isArray(services) && services.length > 0;
+  const activeServices = hasLoadedServices
+    ? services.filter(s => (s.isActive !== undefined ? Boolean(s.isActive) : (s.active !== false)))
+    : [];
 
-  listEl.innerHTML = activeOnly.map(s => {
-    const title = isAr ? (s.nameAr || s.nameEn) : (s.nameEn || s.nameAr);
-    return `<li><a href="/services?service=${encodeURIComponent(s.id)}" data-link>${escapeHtml(title)}</a></li>`;
-  }).join('');
+  const itemsHtml = FOOTER_CURATED_SERVICES.map(spec => {
+    if (hasLoadedServices) {
+      const matched = activeServices.find(s => s.id === spec.id || spec.matchRe.test(String(s.nameEn || '')));
+      if (!matched) return ''; // Disabled or removed in Admin Panel -> hidden from footer too
+      const title = isAr ? (matched.nameAr || spec.labelAr) : spec.labelEn;
+      return `<li><a href="/services?service=${encodeURIComponent(matched.id)}" data-link>${escapeHtml(title)}</a></li>`;
+    }
+    const fallbackTitle = isAr ? spec.labelAr : spec.labelEn;
+    return `<li><a href="/services?service=${encodeURIComponent(spec.id)}" data-link>${escapeHtml(fallbackTitle)}</a></li>`;
+  }).filter(Boolean).join('');
+
+  listEl.innerHTML = itemsHtml;
 }
 
 export async function hydrateAgencyCoordinates(fetchFromApi = true) {
@@ -697,21 +720,50 @@ async function populateAllIndustries() {
   }
 }
 
+function getLocalizedIndustry(p, isAr) {
+  const raw = typeof p === 'string' ? p : (p?.industryCategory || '');
+  if (!isAr) return raw;
+  if (typeof p === 'object' && p?.industryCategoryAr) return p.industryCategoryAr;
+  const dictVal = translateIndustry(raw, 'ar');
+  if (dictVal && dictVal !== raw) return dictVal;
+  return getCachedAr(raw) || raw;
+}
+
+function getLocalizedDeliverable(p, deliv, idx, isAr) {
+  if (!isAr) return deliv;
+  if (Array.isArray(p?.deliverablesAr) && p.deliverablesAr[idx]) {
+    return p.deliverablesAr[idx];
+  }
+  const dictVal = translateDeliverable(deliv, 'ar');
+  if (dictVal && dictVal !== deliv) return dictVal;
+  return getCachedAr(deliv) || deliv;
+}
+
+function cleanNarrativeBullets(str) {
+  return String(str || '')
+    .replace(/^\s*\.\s+/g, '• ')
+    .replace(/\.\s+\.\s+/g, '.\n• ')
+    .trim();
+}
+
 function renderProjectsFilterBar() {
   const bar = document.getElementById('projectsFilterBar');
   if (!bar) return;
   const isAr = getLanguage() === 'ar';
 
-  let html = `<button type="button" class="filter-btn ${currentProjectsCategory === 'all' ? 'active' : ''}" onclick="window.auroraFilterProjects('all', this)">${isAr ? 'الكل' : 'All'}</button>`;
+  let html = `<button type="button" data-cat="all" class="filter-btn ${currentProjectsCategory === 'all' ? 'active' : ''}" onclick="window.auroraFilterProjects('all', this)">${isAr ? 'الكل' : 'All'}</button>`;
 
   allIndustries.forEach(ind => {
     const name = ind.nameEn || ind;
-    const translated = translateIndustry(name, isAr ? 'ar' : 'en');
+    const translated = getLocalizedIndustry(name, isAr);
     const isActive = currentProjectsCategory.toLowerCase() === name.toLowerCase();
-    html += `<button type="button" class="filter-btn ${isActive ? 'active' : ''}" onclick="window.auroraFilterProjects('${name}', this)">${translated}</button>`;
+    html += `<button type="button" data-cat="${escapeHtml(name)}" class="filter-btn ${isActive ? 'active' : ''}" onclick="window.auroraFilterProjects('${name}', this)">${escapeHtml(translated)}</button>`;
   });
 
   bar.innerHTML = html;
+  if (isAr) {
+    autoTranslateElement(bar, getLanguage).catch(() => {});
+  }
 }
 
 async function loadProjects() {
@@ -725,9 +777,18 @@ async function loadProjects() {
     const res = await api.fetchProjects('published');
     if (res.success) {
       activeProjects = res.data;
+      if (getLanguage() === 'ar') {
+        await ensureProjectsTranslatedInMemory(activeProjects);
+      } else {
+        // Warm cache quietly in background so switching to Arabic later is 0ms
+        ensureProjectsTranslatedInMemory(activeProjects).catch(() => {});
+      }
       renderHomeSelectedWork();
       renderProjectsFilterBar();
       renderProjectsGrid(currentProjectsCategory || 'all');
+      if (currentCaseStudySlug && document.getElementById('screen-case-study')?.style.display !== 'none') {
+        renderCaseStudy(currentCaseStudySlug);
+      }
     }
   } catch (err) {
     console.error('Failed to load projects:', err);
@@ -748,17 +809,24 @@ function renderHomeSelectedWork() {
       </div>
       <div class="project-body">
         <div class="project-meta-row">
-          <span class="badge badge-accent">${translateIndustry(p.industryCategory, isAr ? 'ar' : 'en')}</span>
-          <span class="meta-field-label">${p.projectYear}</span>
+          <span class="badge badge-accent">${escapeHtml(getLocalizedIndustry(p, isAr))}</span>
+          <span class="meta-field-label" data-no-translate>${p.projectYear}</span>
         </div>
-        <h3 class="project-client">${isAr && p.titleAr ? p.titleAr : p.titleEn}</h3>
-        <p class="project-summary">${isAr && p.summaryAr ? p.summaryAr : p.summaryEn}</p>
+        <h3 class="project-client">${escapeHtml(isAr && p.titleAr ? p.titleAr : p.titleEn)}</h3>
+        <p class="project-summary">${escapeHtml(cleanNarrativeBullets(isAr && p.summaryAr ? p.summaryAr : p.summaryEn))}</p>
         <div class="project-deliverables-tags">
-          ${p.deliverables.slice(0, 3).map((d) => `<span class="badge badge-gray">${translateDeliverable(d, isAr ? 'ar' : 'en')}</span>`).join('')}
+          ${(p.deliverables || []).slice(0, 3).map((d, idx) => `<span class="badge badge-gray">${escapeHtml(getLocalizedDeliverable(p, d, idx, isAr))}</span>`).join('')}
         </div>
       </div>
     </article>
   `).join('');
+
+  if (isAr) {
+    ensureProjectsTranslatedInMemory(selected).then((changed) => {
+      if (changed && getLanguage() === 'ar') renderHomeSelectedWork();
+      else autoTranslateElement(container, getLanguage).catch(() => {});
+    });
+  }
 }
 
 export function filterProjects(category, btn) {
@@ -838,17 +906,24 @@ export function filterProjectsByKeyword(term) {
       </div>
       <div class="project-body">
         <div class="project-meta-row">
-          <span class="badge badge-accent">${translateIndustry(p.industryCategory, isAr ? 'ar' : 'en')}</span>
-          <span class="meta-field-label">${p.projectYear}</span>
+          <span class="badge badge-accent">${escapeHtml(getLocalizedIndustry(p, isAr))}</span>
+          <span class="meta-field-label" data-no-translate>${p.projectYear}</span>
         </div>
-        <h3 class="project-client">${isAr && p.titleAr ? p.titleAr : p.titleEn}</h3>
-        <p class="project-summary">${isAr && p.summaryAr ? p.summaryAr : p.summaryEn}</p>
+        <h3 class="project-client">${escapeHtml(isAr && p.titleAr ? p.titleAr : p.titleEn)}</h3>
+        <p class="project-summary">${escapeHtml(cleanNarrativeBullets(isAr && p.summaryAr ? p.summaryAr : p.summaryEn))}</p>
         <div class="project-deliverables-tags">
-          ${p.deliverables.map((d) => `<span class="badge badge-gray">${translateDeliverable(d, isAr ? 'ar' : 'en')}</span>`).join('')}
+          ${(p.deliverables || []).map((d, idx) => `<span class="badge badge-gray">${escapeHtml(getLocalizedDeliverable(p, d, idx, isAr))}</span>`).join('')}
         </div>
       </div>
     </article>
   `).join('');
+
+  if (isAr) {
+    ensureProjectsTranslatedInMemory(filtered).then((changed) => {
+      if (changed && getLanguage() === 'ar') filterProjectsByKeyword(term);
+      else autoTranslateElement(container, getLanguage).catch(() => {});
+    });
+  }
 }
 
 function renderProjectsGrid(category = 'all') {
@@ -859,7 +934,7 @@ function renderProjectsGrid(category = 'all') {
   const isAr = getLanguage() === 'ar';
   const filtered = category === 'all'
     ? activeProjects
-    : activeProjects.filter((p) => p.industryCategory.toLowerCase() === category.toLowerCase());
+    : activeProjects.filter((p) => (p.industryCategory || '').toLowerCase() === category.toLowerCase());
 
   if (!filtered.length) {
     container.innerHTML = `<div class="card card-flat" style="grid-column: 1/-1; text-align: center; padding: 48px;">
@@ -875,17 +950,24 @@ function renderProjectsGrid(category = 'all') {
       </div>
       <div class="project-body">
         <div class="project-meta-row">
-          <span class="badge badge-accent">${translateIndustry(p.industryCategory, isAr ? 'ar' : 'en')}</span>
-          <span class="meta-field-label">${p.projectYear}</span>
+          <span class="badge badge-accent">${escapeHtml(getLocalizedIndustry(p, isAr))}</span>
+          <span class="meta-field-label" data-no-translate>${p.projectYear}</span>
         </div>
-        <h3 class="project-client">${isAr && p.titleAr ? p.titleAr : p.titleEn}</h3>
-        <p class="project-summary">${isAr && p.summaryAr ? p.summaryAr : p.summaryEn}</p>
+        <h3 class="project-client">${escapeHtml(isAr && p.titleAr ? p.titleAr : p.titleEn)}</h3>
+        <p class="project-summary">${escapeHtml(cleanNarrativeBullets(isAr && p.summaryAr ? p.summaryAr : p.summaryEn))}</p>
         <div class="project-deliverables-tags">
-          ${p.deliverables.map((d) => `<span class="badge badge-gray">${translateDeliverable(d, isAr ? 'ar' : 'en')}</span>`).join('')}
+          ${(p.deliverables || []).map((d, idx) => `<span class="badge badge-gray">${escapeHtml(getLocalizedDeliverable(p, d, idx, isAr))}</span>`).join('')}
         </div>
       </div>
     </article>
   `).join('');
+
+  if (isAr) {
+    ensureProjectsTranslatedInMemory(filtered).then((changed) => {
+      if (changed && getLanguage() === 'ar') renderProjectsGrid(category);
+      else autoTranslateElement(container, getLanguage).catch(() => {});
+    });
+  }
 }
 
 // Video Embed Parser & Sanitizer (Ensures clean playback without Rick Astley or external recommendations)
@@ -947,14 +1029,24 @@ async function renderCaseStudy(slug) {
   }
 
   const isAr = getLanguage() === 'ar';
-  const heroImg = project.heroImage || project.mediaGallery[0]?.url || 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg';
+  if (isAr) {
+    await ensureProjectsTranslatedInMemory([project]);
+  } else {
+    ensureProjectsTranslatedInMemory([project]).catch(() => {});
+  }
+
+  const heroImg = project.heroImage || project.mediaGallery?.[0]?.url || 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg';
   const displayTitle = isAr && project.titleAr ? project.titleAr : project.titleEn;
-  const displaySummary = isAr && project.summaryAr ? project.summaryAr : project.summaryEn;
+  const displaySummary = cleanNarrativeBullets(isAr && project.summaryAr ? project.summaryAr : project.summaryEn);
+  const displayChallenge = cleanNarrativeBullets(isAr && project.challengeAr ? project.challengeAr : project.challengeEn);
+  const displaySolution = cleanNarrativeBullets(isAr && project.solutionAr ? project.solutionAr : project.solutionEn);
+  const displayResult = cleanNarrativeBullets(isAr && project.resultAr ? project.resultAr : project.resultEn);
+  const displayIndustry = getLocalizedIndustry(project, isAr);
 
   container.innerHTML = `
     <div style="padding-top: 24px;">
       <a href="/projects" data-link style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 20px;">
-        ← ${isAr ? 'العودة للمشاريع' : 'Back to all projects'}
+        ${isAr ? '→ العودة للمشاريع' : '← Back to all projects'}
       </a>
     </div>
 
@@ -962,9 +1054,9 @@ async function renderCaseStudy(slug) {
     <div class="case-study-hero-banner">
       <img src="${optimizeCloudinaryUrl(heroImg, 1280)}" alt="${escapeHtml(project.clientName)}" class="case-study-hero-img" width="1200" height="520" loading="eager" decoding="async" />
       <div class="case-study-hero-overlay">
-        <span class="badge badge-teal" style="margin-bottom: 12px;">${translateIndustry(project.industryCategory, isAr ? 'ar' : 'en')}</span>
-        <h1>${displayTitle}</h1>
-        <p>${displaySummary}</p>
+        <span class="badge badge-teal" style="margin-bottom: 12px;">${escapeHtml(displayIndustry)}</span>
+        <h1>${escapeHtml(displayTitle)}</h1>
+        <p style="white-space: pre-line;">${escapeHtml(displaySummary)}</p>
       </div>
     </div>
 
@@ -972,15 +1064,15 @@ async function renderCaseStudy(slug) {
     <div class="case-study-meta-grid">
       <div>
         <div class="meta-field-label">${t('cs.clientLabel')}</div>
-        <div class="meta-field-val">${project.clientName}</div>
+        <div class="meta-field-val" data-no-translate>${escapeHtml(project.clientName)}</div>
       </div>
       <div>
         <div class="meta-field-label">${t('cs.industryLabel')}</div>
-        <div class="meta-field-val">${translateIndustry(project.industryCategory, isAr ? 'ar' : 'en')}</div>
+        <div class="meta-field-val">${escapeHtml(displayIndustry)}</div>
       </div>
       <div>
         <div class="meta-field-label">${t('cs.yearLabel')}</div>
-        <div class="meta-field-val">${project.projectYear}</div>
+        <div class="meta-field-val" data-no-translate>${project.projectYear}</div>
       </div>
     </div>
 
@@ -989,7 +1081,7 @@ async function renderCaseStudy(slug) {
     <div class="video-responsive-wrapper">
       <iframe
         src="${getYoutubeEmbedUrl(project.youtubeId)}"
-        title="${project.titleEn || 'Project Reel'}"
+        title="${escapeHtml(project.titleEn || 'Project Reel')}"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
         allowfullscreen>
       </iframe>
@@ -1000,15 +1092,15 @@ async function renderCaseStudy(slug) {
     <div class="csr-grid">
       <div class="csr-card">
         <h3><span style="color: var(--status-error);">●</span> ${t('cs.challengeTitle')}</h3>
-        <p>${isAr && project.challengeAr ? project.challengeAr : project.challengeEn}</p>
+        <p style="white-space: pre-line;">${escapeHtml(displayChallenge)}</p>
       </div>
       <div class="csr-card">
         <h3><span style="color: var(--accent-action);">●</span> ${t('cs.solutionTitle')}</h3>
-        <p>${isAr && project.solutionAr ? project.solutionAr : project.solutionEn}</p>
+        <p style="white-space: pre-line;">${escapeHtml(displaySolution)}</p>
       </div>
       <div class="csr-card">
         <h3><span style="color: var(--status-success);">●</span> ${t('cs.resultTitle')}</h3>
-        <p>${isAr && project.resultAr ? project.resultAr : project.resultEn}</p>
+        <p style="white-space: pre-line;">${escapeHtml(displayResult)}</p>
       </div>
     </div>
 
@@ -1016,7 +1108,7 @@ async function renderCaseStudy(slug) {
     <div style="margin: 40px 0;">
       <h3 style="margin-bottom: 16px;">${t('cs.deliverablesTitle')}</h3>
       <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-        ${project.deliverables.map((d) => `<span class="deliverable-glow-tag">${translateDeliverable(d, isAr ? 'ar' : 'en')}</span>`).join('')}
+        ${(project.deliverables || []).map((d, idx) => `<span class="deliverable-glow-tag">${escapeHtml(getLocalizedDeliverable(project, d, idx, isAr))}</span>`).join('')}
       </div>
     </div>
 
@@ -1025,7 +1117,7 @@ async function renderCaseStudy(slug) {
       <h3 style="margin-bottom: 20px;">${t('cs.galleryTitle')}</h3>
       <div class="gallery-grid">
         ${(project.mediaGallery || []).map((m) => `
-          <div class="gallery-item" onclick="window.auroraOpenLightbox('${m.url}', '${m.caption || project.clientName}')">
+          <div class="gallery-item" onclick="window.auroraOpenLightbox('${m.url}', '${escapeHtml(m.caption || project.clientName)}')">
             <img src="${optimizeCloudinaryUrl(m.url, 640)}" alt="${escapeHtml(m.caption || project.clientName)}" width="400" height="280" loading="lazy" decoding="async" />
           </div>
         `).join('')}
@@ -1035,10 +1127,14 @@ async function renderCaseStudy(slug) {
     <!-- Reserved Rights Disclaimer (Requirement 4.5) -->
     <div class="case-study-disclaimer">
       ${isAr
-        ? `جميع حقوق الصور والفيديوهات والبيانات محفوظة لمجموعة أورورا و${project.clientName}.`
-        : `All photos, videos, and data rights are reserved to Aurora Group and ${project.clientName}.`}
+        ? `جميع حقوق الصور والفيديوهات والبيانات محفوظة لمجموعة أورورا و<span data-no-translate>${escapeHtml(project.clientName)}</span>.`
+        : `All photos, videos, and data rights are reserved to Aurora Group and ${escapeHtml(project.clientName)}.`}
     </div>
   `;
+
+  if (isAr) {
+    autoTranslateElement(container, getLanguage).catch(() => {});
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -6191,7 +6287,10 @@ export async function hydrateSiteContent(fetchFromApi = true) {
   const socialPairs = [
     ['footerSocialFacebook', social.facebook],
     ['footerSocialInstagram', social.instagram],
-    ['footerSocialTiktok', social.tiktok]
+    ['footerSocialTiktok', social.tiktok],
+    ['footerSocialBehance', social.behance],
+    ['footerSocialLinkedin', social.linkedin],
+    ['footerSocialYoutube', social.youtube]
   ];
   socialPairs.forEach(([elId, url]) => {
     const a = document.getElementById(elId);
@@ -6494,6 +6593,9 @@ async function loadAdminContentManager() {
         if (document.getElementById('cms_social_facebook')) document.getElementById('cms_social_facebook').value = c.social.facebook || '';
         if (document.getElementById('cms_social_instagram')) document.getElementById('cms_social_instagram').value = c.social.instagram || '';
         if (document.getElementById('cms_social_tiktok')) document.getElementById('cms_social_tiktok').value = c.social.tiktok || '';
+        if (document.getElementById('cms_social_behance')) document.getElementById('cms_social_behance').value = c.social.behance || '';
+        if (document.getElementById('cms_social_linkedin')) document.getElementById('cms_social_linkedin').value = c.social.linkedin || '';
+        if (document.getElementById('cms_social_youtube')) document.getElementById('cms_social_youtube').value = c.social.youtube || '';
       }
     }
 
@@ -6772,7 +6874,10 @@ export async function saveCMSContent() {
     social: {
       facebook: document.getElementById('cms_social_facebook')?.value.trim() || '',
       instagram: document.getElementById('cms_social_instagram')?.value.trim() || '',
-      tiktok: document.getElementById('cms_social_tiktok')?.value.trim() || ''
+      tiktok: document.getElementById('cms_social_tiktok')?.value.trim() || '',
+      behance: document.getElementById('cms_social_behance')?.value.trim() || '',
+      linkedin: document.getElementById('cms_social_linkedin')?.value.trim() || '',
+      youtube: document.getElementById('cms_social_youtube')?.value.trim() || ''
     },
     contact: {
       headerTitleEn: document.getElementById('cms_contact_headerTitleEn')?.value.trim() || '',

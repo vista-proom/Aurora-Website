@@ -75,6 +75,10 @@
 }
 
 [dir="rtl"] .drawer-panel.active {
+  visibility: visible;
+  pointer-events: auto;
+  right: auto;
+  left: 0;
   transform: translateX(0);
 }
 
@@ -90,11 +94,22 @@
 
 /* DO NOT FLIP phone numbers, numbers band, video controls */
 [dir="rtl"] .phone-number,
-[dir="rtl"] .number-val,
-[dir="rtl"] [dir="ltr"] {
+[dir="rtl"] .number-val {
   direction: ltr;
   display: inline-block;
   unicode-bidi: isolate;
+}
+
+[dir="rtl"] [dir="ltr"] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] span[dir="ltr"],
+[dir="rtl"] a[dir="ltr"],
+[dir="rtl"] strong[dir="ltr"],
+[dir="rtl"] small[dir="ltr"] {
+  display: inline-block;
 }
 
 /* Checkbox label */
@@ -113,4 +128,48 @@
 [dir="rtl"] .progress-bar-fill {
   right: 0;
   left: auto;
+}
+
+/* Keep Admin Control Panel & Project Modals strictly LTR & English even if Arabic is active on public pages */
+#screen-admin,
+#editProjectModal .modal-box,
+#addWorkModal .modal-box {
+  direction: ltr !important;
+  text-align: left;
+  font-family: var(--font-en) !important;
+}
+
+[dir="rtl"] #screen-admin .form-label,
+[dir="rtl"] #editProjectModal .form-label,
+[dir="rtl"] #addWorkModal .form-label,
+[dir="rtl"] #screen-admin .checkbox-label {
+  text-align: left;
+}
+
+[dir="rtl"] #screen-admin .close-btn,
+[dir="rtl"] #editProjectModal .close-btn,
+[dir="rtl"] #addWorkModal .close-btn {
+  left: auto;
+  right: 20px;
+}
+
+[dir="rtl"] #screen-admin ul,
+[dir="rtl"] #screen-admin ol,
+[dir="rtl"] #editProjectModal ul,
+[dir="rtl"] #editProjectModal ol,
+[dir="rtl"] #addWorkModal ul,
+[dir="rtl"] #addWorkModal ol {
+  padding-right: 0;
+  padding-left: 20px;
+}
+
+#screen-admin input[dir="rtl"],
+#screen-admin textarea[dir="rtl"],
+#editProjectModal input[dir="rtl"],
+#editProjectModal textarea[dir="rtl"],
+#addWorkModal input[dir="rtl"],
+#addWorkModal textarea[dir="rtl"] {
+  direction: rtl !important;
+  text-align: right;
+  font-family: var(--font-ar) !important;
 }

@@ -1098,11 +1098,34 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
     }
   }
 
+  const MAX_PROJECT_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB max per image (recommended < 2 MB)
+
   async function uploadProjectMediaToCloudinary(payload) {
-    if (!cloudinaryService.isConfigured() || !payload) return payload;
+    if (!payload) return payload;
     const out = { ...payload };
     const originalHero = typeof out.heroImage === 'string' ? out.heroImage : '';
     let matchedHeroUrl = '';
+
+    const checkSizeIfDataUrl = (rawSrc) => {
+      if (typeof rawSrc === 'string' && rawSrc.startsWith('data:image/')) {
+        const check = validateImageUpload(rawSrc, 'project-photo', MAX_PROJECT_IMAGE_BYTES);
+        if (!check.valid) {
+          throw new Error(check.error);
+        }
+      }
+    };
+
+    if (Array.isArray(out.mediaGallery)) {
+      for (const item of out.mediaGallery) {
+        if (item && typeof item === 'object') {
+          checkSizeIfDataUrl(item.dataUrl || item.url || '');
+        }
+      }
+    }
+    checkSizeIfDataUrl(out.heroImage);
+    checkSizeIfDataUrl(out.heroPhoto);
+
+    if (!cloudinaryService.isConfigured()) return out;
 
     if (Array.isArray(out.mediaGallery)) {
       const processed = [];
@@ -1169,6 +1192,24 @@ const requireAuth = (allowedRoles = null, requiredPermissions = null) => async (
       return res.status(404).json({ success: false, error: 'Project not found' });
     }
     res.json({ success: true, data: project });
+  });
+
+  // Authenticated Single Project Photo Upload (4 MB max per image, enables live upload progress)
+  app.post('/api/projects/upload-photo', requireAuth(), async (req, res) => {
+    try {
+      const { dataUrl, filename } = req.body || {};
+      const validation = validateImageUpload(dataUrl, filename || 'project-photo.jpg', MAX_PROJECT_IMAGE_BYTES);
+      if (!validation.valid) {
+        return res.status(400).json({ success: false, error: validation.error });
+      }
+      if (cloudinaryService.isConfigured()) {
+        const uploaded = await cloudinaryService.uploadDataUrl(dataUrl, { folder: 'aurora/projects' });
+        return res.json({ success: true, url: uploaded.url, publicId: uploaded.publicId });
+      }
+      return res.json({ success: true, url: dataUrl, publicId: null });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
   });
 
   // Authenticated Project Upload

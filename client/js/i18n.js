@@ -814,20 +814,37 @@ export function t(key) {
   return dict[key] || translations.en[key] || key;
 }
 
+export function isAdminViewActive() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const cleanPath = (window.location.pathname || '').replace(/^\/ar(?=\/|$)/, '');
+  if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) return true;
+  const adminEl = document.getElementById('screen-admin');
+  return Boolean(adminEl && adminEl.classList.contains('active'));
+}
+
 export function applyLanguage(lang) {
   const isArabic = lang === 'ar';
-  document.documentElement.lang = lang;
-  document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
+  const onAdmin = isAdminViewActive();
+  document.documentElement.lang = onAdmin ? 'en' : lang;
+  document.documentElement.dir = (!onAdmin && isArabic) ? 'rtl' : 'ltr';
+
+  const resolveKey = (key, el) => {
+    if (onAdmin || (el && el.closest && el.closest('#screen-admin, [data-no-translate], #editProjectModal, #addWorkModal'))) {
+      return translations.en[key] || key;
+    }
+    return t(key);
+  };
 
   // Translate all elements with data-i18n
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (key) {
+      const textVal = resolveKey(key, el);
       const hasStar = el.querySelector('.required-star');
       if (hasStar) {
-        el.innerHTML = `${t(key)} <span class="required-star">*</span>`;
+        el.innerHTML = `${textVal} <span class="required-star">*</span>`;
       } else {
-        el.textContent = t(key);
+        el.textContent = textVal;
       }
     }
   });
@@ -836,7 +853,7 @@ export function applyLanguage(lang) {
   document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
     const key = el.getAttribute('data-i18n-placeholder');
     if (key) {
-      el.setAttribute('placeholder', t(key));
+      el.setAttribute('placeholder', resolveKey(key, el));
     }
   });
 

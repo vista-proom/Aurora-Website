@@ -17,6 +17,12 @@ let allAdminBriefs = [];
 let allAdminInquiries = [];
 let allIndustries = [];
 let newProjectPhotos = [];
+let editProjectPhotos = [];
+let replacePhotoSlotIndex = -1;
+let isUploadingProjectPhotos = false;
+let lastRenderedWasAdmin = false;
+const MAX_PROJECT_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB max per image (recommended < 2 MB)
+const ALLOWED_PROJECT_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif'];
 let myPortfolioClips = [];
 let currentAvatarCropDataUrl = null;
 let allAdminInvoices = [];
@@ -354,6 +360,12 @@ function bindGlobalControls() {
 }
 
 async function onScreenChange(screenId, param) {
+  const nowAdmin = screenId === 'admin';
+  if (nowAdmin !== lastRenderedWasAdmin) {
+    lastRenderedWasAdmin = nowAdmin;
+    applyLanguage(getLanguage());
+  }
+
   if (screenId === 'home') {
     renderHomeSelectedWork();
     setTimeout(() => animateNumberCounters(), 80);
@@ -2804,47 +2816,224 @@ export async function submitNewIndustry(e) {
     if (res.success) {
       await populateNewWorkIndustries();
       const select = document.getElementById('newWorkIndustrySelect');
-      if (select) select.value = name;
-      closeAllModalsAndDrawers();
-      alert(`Industry category "${name}" added successfully!`);
+      const editSelect = document.getElementById('editProjectIndustrySelect');
+      const editModal = document.getElementById('editProjectModal');
+      if (editModal && editModal.classList.contains('active') && editSelect) {
+        editSelect.value = name;
+      } else if (select) {
+        select.value = name;
+      }
+      document.getElementById('newIndustryModal')?.classList.remove('active');
+      showToastNotification(`Industry category "${name}" added!`, 'success');
     } else {
-      alert(res.error || 'Failed to add industry.');
+      showToastNotification(res.error || 'Failed to add industry.', 'error');
     }
   } catch (err) {
-    alert('Network error: ' + err.message);
+    showToastNotification('Network error: ' + err.message, 'error');
   }
 }
 
-// Requirement C.2.3: Up to 6 Photos with ⭐ Hero radio selector
-export function handleProjectPhotosSelect(e) {
-  const input = e.target;
-  const files = Array.from(input.files || []);
-  if (!files.length) return;
+function setUploadProgressState(prefix, { visible = false, text = '', pct = 0, complete = false } = {}) {
+  const box = document.getElementById(`${prefix}UploadProgressBox`);
+  const textEl = document.getElementById(`${prefix}UploadProgressText`);
+  const pctEl = document.getElementById(`${prefix}UploadProgressPct`);
+  const barEl = document.getElementById(`${prefix}UploadProgressBar`);
+  const uploadBtn = document.getElementById(`${prefix}UploadBtn`);
+  const submitBtn = document.getElementById(`${prefix}SubmitBtn`);
 
-  if (newProjectPhotos.length + files.length > 6) {
-    alert('You can upload a maximum of 6 photos per project.');
-    input.value = '';
+  if (box) {
+    box.classList.toggle('active', Boolean(visible));
+    box.classList.toggle('is-complete', Boolean(complete));
+  }
+  if (textEl && text) textEl.textContent = text;
+  if (pctEl) pctEl.textContent = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+  if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+
+  const busy = Boolean(visible && !complete);
+  if (uploadBtn) uploadBtn.disabled = busy;
+  if (submitBtn) submitBtn.disabled = busy;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => resolve(ev.target.result);
+    reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function validateProjectImageFiles(files) {
+  const valid = [];
+  for (const file of files) {
+    const typeOk = ALLOWED_PROJECT_IMAGE_TYPES.includes((file.type || '').toLowerCase()) ||
+      /\.(jpe?g|png|webp|avif)$/i.test(file.name || '');
+    if (!typeOk) {
+      showToastNotification(`"${file.name}" is not a supported format. Please use JPG, PNG, WebP, or AVIF.`, 'error', 5500);
+      continue;
+    }
+    if (file.size > MAX_PROJECT_IMAGE_BYTES) {
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      showToastNotification(
+        `"${file.name}" (${mb} MB) exceeds the 4 MB per-image limit. Recommended size: under 2 MB per image.`,
+        'error',
+        6500
+      );
+      continue;
+    }
+    valid.push(file);
+  }
+  return valid;
+}
+
+async function uploadFilesIntoGallery(rawFiles, targetList, prefix, renderFn, replaceIdx = -1) {
+  const validFiles = validateProjectImageFiles(rawFiles);
+  if (!validFiles.length) return;
+
+  if (replaceIdx < 0 && targetList.length + validFiles.length > 6) {
+    showToastNotification(`Maximum 6 photos per project (${targetList.length}/6 currently added). Remove or replace a photo first.`, 'warning', 5500);
     return;
   }
 
-  let loaded = 0;
-  files.forEach(file => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const isFirst = newProjectPhotos.length === 0;
-      newProjectPhotos.push({
-        id: 'photo_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-        url: ev.target.result,
-        isHero: isFirst
+  const filesToProcess = replaceIdx >= 0 ? [validFiles[0]] : validFiles;
+  isUploadingProjectPhotos = true;
+
+  try {
+    for (let i = 0; i < filesToProcess.length; i++) {
+      const file = filesToProcess[i];
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      const stepLabel = filesToProcess.length > 1 ? `Photo ${i + 1} of ${filesToProcess.length}` : `"${file.name}"`;
+
+      setUploadProgressState(prefix, {
+        visible: true,
+        complete: false,
+        text: `Preparing ${stepLabel} (${sizeMb} MB)...`,
+        pct: Math.round((i / filesToProcess.length) * 100) + 4
       });
-      loaded++;
-      if (loaded === files.length) {
-        renderNewWorkPhotosGrid();
+
+      const dataUrl = await readFileAsDataUrl(file);
+      let currentFilePct = 8;
+      let cloudTickTimer = null;
+
+      const updateCombinedPct = (filePct, phaseText) => {
+        currentFilePct = Math.max(currentFilePct, filePct);
+        const overall = Math.min(99, Math.round(((i + currentFilePct / 100) / filesToProcess.length) * 100));
+        setUploadProgressState(prefix, {
+          visible: true,
+          complete: false,
+          text: phaseText || `Uploading ${stepLabel} to Cloud Media...`,
+          pct: overall
+        });
+      };
+
+      const uploaded = await api.uploadProjectPhotoWithProgress(dataUrl, file.name, (xhrPct) => {
+        if (xhrPct >= 85 && !cloudTickTimer) {
+          cloudTickTimer = setInterval(() => {
+            if (currentFilePct < 96) {
+              updateCombinedPct(currentFilePct + 2, `Optimizing ${stepLabel} on Cloud CDN...`);
+            }
+          }, 220);
+        } else {
+          updateCombinedPct(xhrPct, `Uploading ${stepLabel}...`);
+        }
+      }).finally(() => {
+        if (cloudTickTimer) clearInterval(cloudTickTimer);
+      });
+
+      const finalUrl = uploaded?.url || dataUrl;
+      if (replaceIdx >= 0 && replaceIdx < targetList.length) {
+        const wasHero = Boolean(targetList[replaceIdx].isHero);
+        targetList[replaceIdx] = {
+          id: 'photo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          url: finalUrl,
+          isHero: wasHero
+        };
+      } else {
+        const isFirst = targetList.length === 0 || !targetList.some(p => p.isHero);
+        targetList.push({
+          id: 'photo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          url: finalUrl,
+          isHero: isFirst
+        });
       }
-    };
-    reader.readAsDataURL(file);
-  });
+
+      renderFn();
+    }
+
+    setUploadProgressState(prefix, {
+      visible: true,
+      complete: true,
+      text: `✓ ${filesToProcess.length === 1 ? 'Photo uploaded successfully' : `${filesToProcess.length} photos uploaded successfully`}`,
+      pct: 100
+    });
+
+    if (prefix === 'newWork') {
+      saveProjectDraftDebounced();
+    }
+
+    setTimeout(() => {
+      if (!isUploadingProjectPhotos) {
+        setUploadProgressState(prefix, { visible: false, pct: 0, complete: false });
+      }
+    }, 2400);
+  } catch (err) {
+    setUploadProgressState(prefix, { visible: false, pct: 0, complete: false });
+    showToastNotification('Photo upload failed: ' + err.message, 'error', 6000);
+  } finally {
+    isUploadingProjectPhotos = false;
+    const uploadBtn = document.getElementById(`${prefix}UploadBtn`);
+    const submitBtn = document.getElementById(`${prefix}SubmitBtn`);
+    if (uploadBtn) uploadBtn.disabled = false;
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+function buildPhotoGalleryMarkup(photosList, mode) {
+  const isEdit = mode === 'edit';
+  const radioName = isEdit ? 'editHeroPhotoRadio' : 'heroPhotoRadio';
+  const setHeroFn = isEdit ? 'window.auroraSetEditHeroPhoto' : 'window.auroraSetHeroPhoto';
+  const removeFn = isEdit ? 'window.auroraRemoveEditProjectPhoto' : 'window.auroraRemoveProjectPhoto';
+  const replaceFn = isEdit ? 'window.auroraReplaceEditProjectPhoto' : 'window.auroraReplaceNewWorkPhoto';
+
+  return photosList.map((photo, idx) => `
+    <div class="photo-thumbnail-card ${photo.isHero ? 'is-hero' : ''}" style="position: relative; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-card); border: 2px solid ${photo.isHero ? 'var(--accent-action)' : 'var(--border-default)'}; box-shadow: var(--shadow-sm);">
+      <img src="${escapeHtml(optimizeCloudinaryUrl(photo.url, 360))}" alt="Project photo ${idx + 1}" width="140" height="90" loading="lazy" decoding="async" style="width: 100%; height: 90px; object-fit: cover; display: block;" />
+      <button type="button" title="Replace this photo" onclick="${replaceFn}(${idx})" style="position: absolute; top: 4px; left: 4px; background: rgba(10,15,51,0.78); color: #fff; border: none; border-radius: 50%; width: 23px; height: 23px; cursor: pointer; font-size: 11px; line-height: 1; display:flex; align-items:center; justify-content:center;">🔄</button>
+      <button type="button" title="Remove this photo" onclick="${removeFn}(${idx})" style="position: absolute; top: 4px; right: 4px; background: rgba(209,67,67,0.88); color: #fff; border: none; border-radius: 50%; width: 23px; height: 23px; cursor: pointer; font-size: 11px; line-height: 1; display:flex; align-items:center; justify-content:center;">✕</button>
+      <label style="display: flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 6px; font-size: 0.75rem; font-weight: ${photo.isHero ? '700' : '500'}; color: var(--text-primary); background: var(--surface-card); border-top: 1px solid var(--border-default); cursor: pointer; margin: 0;">
+        <input type="radio" name="${radioName}" value="${idx}" ${photo.isHero ? 'checked' : ''} onchange="${setHeroFn}(${idx})">
+        <span>${photo.isHero ? '⭐ Hero' : 'Set Hero'}</span>
+      </label>
+    </div>
+  `).join('');
+}
+
+// Requirement C.2.3: Up to 6 Photos with 4 MB size check, live upload animation & ⭐ Hero selector
+export async function handleProjectPhotosSelect(e) {
+  const input = e.target;
+  const files = Array.from(input.files || []);
   input.value = '';
+  if (!files.length) return;
+  await uploadFilesIntoGallery(files, newProjectPhotos, 'newWork', renderNewWorkPhotosGrid, -1);
+}
+
+export function replaceNewWorkPhoto(index) {
+  replacePhotoSlotIndex = index;
+  const input = document.getElementById('newWorkReplacePhotoInput');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+export async function handleReplaceNewWorkPhotoSelect(e) {
+  const input = e.target;
+  const files = Array.from(input.files || []);
+  const targetIdx = replacePhotoSlotIndex;
+  replacePhotoSlotIndex = -1;
+  input.value = '';
+  if (!files.length || targetIdx < 0) return;
+  await uploadFilesIntoGallery([files[0]], newProjectPhotos, 'newWork', renderNewWorkPhotosGrid, targetIdx);
 }
 
 export function renderNewWorkPhotosGrid() {
@@ -2858,26 +3047,20 @@ export function renderNewWorkPhotosGrid() {
   }
 
   if (!newProjectPhotos.length) {
-    grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); font-size: 0.85rem; padding: 12px; text-align: center;">No photos uploaded yet. Select up to 6 photos above.</div>`;
-    if (heroInput) heroInput.value = 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg';
+    grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); font-size: 0.85rem; padding: 12px; text-align: center; background: var(--surface-card); border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);">No photos uploaded yet. Select up to 6 photos above (max 4 MB each, under 2 MB recommended).</div>`;
+    if (heroInput) heroInput.value = CLOUDINARY_FALLBACK_IMG;
     return;
   }
 
+  if (!newProjectPhotos.some(p => p.isHero)) {
+    newProjectPhotos[0].isHero = true;
+  }
   const heroPhoto = newProjectPhotos.find(p => p.isHero) || newProjectPhotos[0];
   if (heroInput && heroPhoto) {
     heroInput.value = heroPhoto.url;
   }
 
-  grid.innerHTML = newProjectPhotos.map((photo, idx) => `
-    <div class="photo-thumbnail-card ${photo.isHero ? 'is-hero' : ''}" style="position: relative; border-radius: var(--radius-sm); overflow: hidden; border: 2px solid ${photo.isHero ? 'var(--brand-electric-teal)' : 'var(--border-default)'};">
-      <img src="${photo.url}" alt="Selected project photo ${idx + 1}" width="140" height="85" loading="lazy" decoding="async" style="width: 100%; height: 85px; object-fit: cover; display: block;" />
-      <button type="button" onclick="window.auroraRemoveProjectPhoto(${idx})" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.7); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; font-size: 11px; line-height: 1;">✕</button>
-      <label style="display: flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 6px; font-size: 0.75rem; background: var(--surface-sunken); cursor: pointer; margin: 0;">
-        <input type="radio" name="heroPhotoRadio" value="${idx}" ${photo.isHero ? 'checked' : ''} onchange="window.auroraSetHeroPhoto(${idx})">
-        <span>${photo.isHero ? '⭐ Hero' : 'Set Hero'}</span>
-      </label>
-    </div>
-  `).join('');
+  grid.innerHTML = buildPhotoGalleryMarkup(newProjectPhotos, 'new');
 }
 
 export function setHeroPhoto(index) {
@@ -2885,6 +3068,7 @@ export function setHeroPhoto(index) {
     p.isHero = (idx === index);
   });
   renderNewWorkPhotosGrid();
+  saveProjectDraftDebounced();
 }
 
 export function removeProjectPhoto(index) {
@@ -2893,6 +3077,77 @@ export function removeProjectPhoto(index) {
     newProjectPhotos[0].isHero = true;
   }
   renderNewWorkPhotosGrid();
+  saveProjectDraftDebounced();
+}
+
+// Edit Project Modal Photo Gallery Handlers (Preview, Remove, Replace, Upload & Hero Selection)
+export async function handleEditProjectPhotosSelect(e) {
+  const input = e.target;
+  const files = Array.from(input.files || []);
+  input.value = '';
+  if (!files.length) return;
+  await uploadFilesIntoGallery(files, editProjectPhotos, 'editProject', renderEditProjectPhotosGrid, -1);
+}
+
+export function replaceEditProjectPhoto(index) {
+  replacePhotoSlotIndex = index;
+  const input = document.getElementById('editProjectReplacePhotoInput');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+export async function handleReplaceEditPhotoSelect(e) {
+  const input = e.target;
+  const files = Array.from(input.files || []);
+  const targetIdx = replacePhotoSlotIndex;
+  replacePhotoSlotIndex = -1;
+  input.value = '';
+  if (!files.length || targetIdx < 0) return;
+  await uploadFilesIntoGallery([files[0]], editProjectPhotos, 'editProject', renderEditProjectPhotosGrid, targetIdx);
+}
+
+export function renderEditProjectPhotosGrid() {
+  const grid = document.getElementById('editProjectPhotoPreviewGrid');
+  const countSpan = document.getElementById('editProjectPhotosCount');
+  const heroInput = document.getElementById('editProjectHeroImage');
+  if (!grid) return;
+
+  if (countSpan) {
+    countSpan.textContent = `${editProjectPhotos.length} / 6 photos`;
+  }
+
+  if (!editProjectPhotos.length) {
+    grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); font-size: 0.85rem; padding: 12px; text-align: center; background: var(--surface-card); border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);">No photos in this project. Upload at least 1 photo above.</div>`;
+    if (heroInput) heroInput.value = '';
+    return;
+  }
+
+  if (!editProjectPhotos.some(p => p.isHero)) {
+    editProjectPhotos[0].isHero = true;
+  }
+  const heroPhoto = editProjectPhotos.find(p => p.isHero) || editProjectPhotos[0];
+  if (heroInput && heroPhoto) {
+    heroInput.value = heroPhoto.url;
+  }
+
+  grid.innerHTML = buildPhotoGalleryMarkup(editProjectPhotos, 'edit');
+}
+
+export function setEditHeroPhoto(index) {
+  editProjectPhotos.forEach((p, idx) => {
+    p.isHero = (idx === index);
+  });
+  renderEditProjectPhotosGrid();
+}
+
+export function removeEditProjectPhoto(index) {
+  editProjectPhotos.splice(index, 1);
+  if (editProjectPhotos.length && !editProjectPhotos.some(p => p.isHero)) {
+    editProjectPhotos[0].isHero = true;
+  }
+  renderEditProjectPhotosGrid();
 }
 
 // Auto-Saved Draft Management & Video Embed Guides for New Projects
@@ -3039,6 +3294,9 @@ export function openAddWorkDrawer() {
   const overlay = document.getElementById('drawerOverlay');
   if (overlay) overlay.classList.add('active');
 
+  setUploadProgressState('newWork', { visible: false, pct: 0, complete: false });
+  renderNewWorkPhotosGrid();
+
   // Restore draft if any exists
   restoreProjectDraft();
 }
@@ -3046,6 +3304,11 @@ export function openAddWorkDrawer() {
 export async function submitNewWork(e) {
   e.preventDefault();
   const form = e.target;
+
+  if (isUploadingProjectPhotos) {
+    showToastNotification('Please wait until your photos finish uploading.', 'info');
+    return;
+  }
 
   if (newProjectPhotos.length < 1) {
     showToastNotification('Please upload at least 1 photo for this project.', 'warning');
@@ -3066,7 +3329,7 @@ export async function submitNewWork(e) {
     solutionEn: form.solutionEn?.value.trim() || '',
     resultEn: form.resultEn?.value.trim() || '',
     youtubeId: parseYoutubeVideoId(form.youtubeId ? form.youtubeId.value.trim() : ''),
-    heroImage: heroPhoto.url || 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg',
+    heroImage: heroPhoto.url || CLOUDINARY_FALLBACK_IMG,
     deliverables: deliverables,
     creditedStaff: [currentUser ? currentUser.name : 'Omar Hassan'],
     mediaGallery: newProjectPhotos.map(p => ({
@@ -3079,12 +3342,19 @@ export async function submitNewWork(e) {
   const submitBtn = document.getElementById('newWorkSubmitBtn');
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Submitting...';
+    submitBtn.textContent = 'Saving & Translating...';
   }
+  setUploadProgressState('newWork', {
+    visible: true,
+    complete: false,
+    text: 'Saving project & generating bilingual translations...',
+    pct: 92
+  });
 
   try {
     const res = await api.createProject(payload);
     if (res.success) {
+      setUploadProgressState('newWork', { visible: true, complete: true, text: '✓ Project submitted!', pct: 100 });
       showToastNotification('Project submitted for manager review!', 'success');
       localStorage.removeItem('aurora_new_project_draft');
       closeAllModalsAndDrawers();
@@ -3092,11 +3362,16 @@ export async function submitNewWork(e) {
       newProjectPhotos = [];
       renderNewWorkPhotosGrid();
       previewProjectVideo('');
+      setUploadProgressState('newWork', { visible: false, pct: 0, complete: false });
       loadEmployeeWorks();
+      if (hasAdminPerm('canViewProjectsControl')) loadAdminProjectsControl();
+      if (hasAdminPerm('canViewApprovalProjects')) loadAdminApprovals();
     } else {
+      setUploadProgressState('newWork', { visible: false, pct: 0, complete: false });
       showToastNotification(res.error || 'Failed to submit project.', 'error');
     }
   } catch (err) {
+    setUploadProgressState('newWork', { visible: false, pct: 0, complete: false });
     showToastNotification('Network error submitting project: ' + err.message, 'error');
   } finally {
     if (submitBtn) {
@@ -4784,13 +5059,16 @@ export async function openEditProject(id) {
     return;
   }
 
-  let project = activeProjects.find(p => p.id === id);
-  if (!project) {
+  let project = null;
+  try {
     const allRes = await api.fetchProjects('all');
-    project = allRes.data?.find(p => p.id === id);
+    project = allRes.data?.find(p => p.id === id) || null;
+  } catch {}
+  if (!project) {
+    project = activeProjects.find(p => p.id === id);
   }
   if (!project) {
-    alert('Project details could not be found.');
+    showToastNotification('Project details could not be found.', 'error');
     return;
   }
 
@@ -4806,10 +5084,45 @@ export async function openEditProject(id) {
   document.getElementById('editProjectSolutionEn').value = project.solutionEn || '';
   document.getElementById('editProjectResultEn').value = project.resultEn || '';
   document.getElementById('editProjectDeliverables').value = (project.deliverables || []).join(', ');
+  const creditedInput = document.getElementById('editProjectCreditedStaff');
+  if (creditedInput) {
+    creditedInput.value = Array.isArray(project.creditedStaff) ? project.creditedStaff.join(', ') : '';
+  }
+
+  // Hydrate editable photo gallery + hero selection from mediaGallery & heroImage
+  const rawGallery = Array.isArray(project.mediaGallery) ? project.mediaGallery : [];
+  const urls = [];
+  for (const item of rawGallery) {
+    const u = typeof item === 'string' ? item : (item?.url || item?.dataUrl || '');
+    if (u && !urls.includes(u)) urls.push(u);
+  }
+  if (project.heroImage && !urls.includes(project.heroImage)) {
+    urls.unshift(project.heroImage);
+  }
+  const heroTarget = project.heroImage || urls[0] || '';
+  editProjectPhotos = urls.slice(0, 6).map((url, idx) => ({
+    id: `edit_photo_${idx}_${Date.now()}`,
+    url,
+    isHero: url === heroTarget
+  }));
+  if (editProjectPhotos.length && !editProjectPhotos.some(p => p.isHero)) {
+    editProjectPhotos[0].isHero = true;
+  }
+  setUploadProgressState('editProject', { visible: false, pct: 0, complete: false });
+  renderEditProjectPhotosGrid();
 
   await populateNewWorkIndustries();
   const select = document.getElementById('editProjectIndustrySelect');
-  if (select) select.value = project.industryCategory || 'General';
+  if (select) {
+    const targetInd = project.industryCategory || 'General';
+    if (!Array.from(select.options).some(opt => opt.value === targetInd)) {
+      const customOpt = document.createElement('option');
+      customOpt.value = targetInd;
+      customOpt.textContent = targetInd;
+      select.appendChild(customOpt);
+    }
+    select.value = targetInd;
+  }
 
   const modal = document.getElementById('editProjectModal') || document.getElementById('editProjectDrawer');
   const overlay = document.getElementById('drawerOverlay');
@@ -4829,8 +5142,20 @@ export async function submitEditProject(e) {
     showToastNotification('Unauthorized: You do not have permission to edit projects.', 'error');
     return;
   }
+  if (isUploadingProjectPhotos) {
+    showToastNotification('Please wait until your photos finish uploading.', 'info');
+    return;
+  }
+  if (editProjectPhotos.length < 1) {
+    showToastNotification('At least 1 photo is required for the project.', 'warning');
+    return;
+  }
+
   const id = document.getElementById('editProjectIdInput').value;
   const deliverables = (document.getElementById('editProjectDeliverables').value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const creditedRaw = document.getElementById('editProjectCreditedStaff')?.value || '';
+  const creditedStaff = creditedRaw.split(',').map(s => s.trim()).filter(Boolean);
+  const heroPhoto = editProjectPhotos.find(p => p.isHero) || editProjectPhotos[0];
 
   const updates = {
     titleEn: document.getElementById('editProjectTitleEn').value.trim(),
@@ -4839,26 +5164,56 @@ export async function submitEditProject(e) {
     industryCategory: document.getElementById('editProjectIndustrySelect').value,
     projectYear: Number(document.getElementById('editProjectYear').value) || 2026,
     youtubeId: parseYoutubeVideoId(document.getElementById('editProjectYoutube')?.value?.trim() || ''),
-    heroImage: document.getElementById('editProjectHeroImage').value.trim() || 'https://res.cloudinary.com/aurora-eg/image/upload/f_auto,q_auto,w_760/v1795891998/aurora/assets/Image_error_252d15.jpg',
+    heroImage: (heroPhoto && heroPhoto.url) || document.getElementById('editProjectHeroImage').value.trim() || CLOUDINARY_FALLBACK_IMG,
+    mediaGallery: editProjectPhotos.map(p => ({
+      type: 'photo',
+      url: p.url,
+      caption: p.isHero ? 'Hero Cover' : 'Project Still'
+    })),
     summaryEn: document.getElementById('editProjectSummaryEn').value.trim(),
     challengeEn: document.getElementById('editProjectChallengeEn').value.trim(),
     solutionEn: document.getElementById('editProjectSolutionEn').value.trim(),
     resultEn: document.getElementById('editProjectResultEn').value.trim(),
     deliverables: deliverables
   };
+  if (creditedStaff.length > 0) {
+    updates.creditedStaff = creditedStaff;
+  }
+
+  const submitBtn = document.getElementById('editProjectSubmitBtn');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Saving Changes...';
+  }
+  setUploadProgressState('editProject', {
+    visible: true,
+    complete: false,
+    text: 'Saving project changes & updating translations...',
+    pct: 92
+  });
 
   try {
     const res = await api.updateProject(id, updates);
     if (res.success) {
+      setUploadProgressState('editProject', { visible: true, complete: true, text: '✓ Changes saved!', pct: 100 });
       showToastNotification('Project updated successfully!', 'success');
       closeAllModalsAndDrawers();
+      setUploadProgressState('editProject', { visible: false, pct: 0, complete: false });
       loadAdminProjectsControl();
+      if (hasAdminPerm('canViewApprovalProjects')) loadAdminApprovals();
       loadProjects();
     } else {
+      setUploadProgressState('editProject', { visible: false, pct: 0, complete: false });
       showToastNotification(res.error || 'Failed to update project.', 'error');
     }
   } catch (err) {
+    setUploadProgressState('editProject', { visible: false, pct: 0, complete: false });
     showToastNotification('Network error: ' + err.message, 'error');
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Save Changes';
+    }
   }
 }
 
@@ -5848,10 +6203,7 @@ export async function connectDatabase() {
 }
 
 export async function disconnectDatabase() {
-  const isAr = getLanguage() === 'ar';
-  const confirmMsg = isAr
-    ? 'هل أنت متأكد من رغبتك في فصل قاعدة البيانات الخارجية وإغلاق هذا المدخل تماماً؟\n\nستعمل المنصة بأمان وسرعة عبر مخزن البيانات المحلي المعزول ومصادقة Firebase.'
-    : 'Are you sure you want to disconnect from external MongoDB and close this remote entry point completely?\n\nThe platform will run securely on the isolated local datastore with Firebase authentication.';
+  const confirmMsg = 'Are you sure you want to disconnect from external MongoDB and close this remote entry point completely?\n\nThe platform will run securely on the isolated local datastore with Firebase authentication.';
 
   if (!confirm(confirmMsg)) return;
 
@@ -7211,8 +7563,15 @@ window.auroraConfirmAvatarCrop = confirmAvatarCrop;
 window.auroraOpenNewIndustryModal = openNewIndustryModal;
 window.auroraSubmitNewIndustry = submitNewIndustry;
 window.auroraHandleProjectPhotosSelect = handleProjectPhotosSelect;
+window.auroraReplaceNewWorkPhoto = replaceNewWorkPhoto;
+window.auroraHandleReplaceNewWorkPhotoSelect = handleReplaceNewWorkPhotoSelect;
 window.auroraSetHeroPhoto = setHeroPhoto;
 window.auroraRemoveProjectPhoto = removeProjectPhoto;
+window.auroraHandleEditProjectPhotosSelect = handleEditProjectPhotosSelect;
+window.auroraReplaceEditProjectPhoto = replaceEditProjectPhoto;
+window.auroraHandleReplaceEditPhotoSelect = handleReplaceEditPhotoSelect;
+window.auroraSetEditHeroPhoto = setEditHeroPhoto;
+window.auroraRemoveEditProjectPhoto = removeEditProjectPhoto;
 window.auroraOpenPortfolioContentPicker = openPortfolioContentPicker;
 window.auroraToggleContentClip = toggleContentClip;
 window.auroraSavePortfolioClips = savePortfolioClips;

@@ -341,6 +341,56 @@ export async function createProject(projectData) {
   return res.json();
 }
 
+export function uploadProjectPhotoWithProgress(dataUrl, filename = 'photo.jpg', onProgress = null) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${BASE_URL}/projects/upload-photo`, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', 'application/json');
+
+    const token = sessionStorage.getItem('aurora_session_token');
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    if (xhr.upload && typeof onProgress === 'function') {
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && evt.total > 0) {
+          const pct = Math.min(85, Math.round((evt.loaded / evt.total) * 85));
+          onProgress(pct);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      if (xhr.status === 401 || xhr.status === 403) {
+        try {
+          const errData = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status === 401 || errData.sessionTimeout || (xhr.status === 403 && errData.error === 'Unauthorized user.')) {
+            handleUnauthorizedSession('timeout');
+          }
+        } catch {
+          if (xhr.status === 401) handleUnauthorizedSession('timeout');
+        }
+      }
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.success) {
+          if (typeof onProgress === 'function') onProgress(100);
+          resolve(parsed);
+        } else {
+          reject(new Error(parsed.error || `Upload failed (HTTP ${xhr.status})`));
+        }
+      } catch {
+        reject(new Error(`Upload failed (HTTP ${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error while uploading image.'));
+    xhr.send(JSON.stringify({ dataUrl, filename }));
+  });
+}
+
 export async function approveProject(id) {
   const res = await authFetch(`${BASE_URL}/projects/${id}/approve`, {
     method: 'PATCH',

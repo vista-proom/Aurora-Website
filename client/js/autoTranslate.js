@@ -143,6 +143,9 @@ function shouldSkipElement(el) {
   if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CODE' || tag === 'NOSCRIPT' || tag === 'SVG' || tag === 'TEXTAREA' || tag === 'INPUT') {
     return true;
   }
+  if (el.id === 'screen-admin' || el.id === 'editProjectModal' || el.id === 'addWorkModal') {
+    return true;
+  }
   if (el.hasAttribute('data-no-translate') || el.hasAttribute('data-i18n')) {
     return true;
   }
@@ -178,6 +181,7 @@ function collectTextNodes(rootEl) {
  */
 export async function autoTranslateElement(rootEl, getLangFn) {
   if (!rootEl) return;
+  if (rootEl.closest && rootEl.closest('#screen-admin, [data-no-translate], #editProjectModal, #addWorkModal')) return;
   ensureStorageHydrated();
 
   const lang = typeof getLangFn === 'function' ? getLangFn() : 'en';

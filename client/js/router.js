@@ -219,6 +219,18 @@ export function setScreen(screenId, param = null, callback) {
   currentScreen = screenId;
   currentParam = param;
 
+  // Keep Admin Control Panel strictly LTR & English regardless of public website language
+  if (screenId === 'admin') {
+    document.documentElement.lang = 'en';
+    document.documentElement.dir = 'ltr';
+  } else {
+    try {
+      const savedLang = localStorage.getItem('aurora_lang') || 'en';
+      document.documentElement.lang = savedLang === 'ar' ? 'ar' : 'en';
+      document.documentElement.dir = savedLang === 'ar' ? 'rtl' : 'ltr';
+    } catch {}
+  }
+
   // Hide all screens
   document.querySelectorAll('.screen-view').forEach((s) => {
     s.style.display = 'none';
